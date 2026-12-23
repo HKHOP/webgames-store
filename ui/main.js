@@ -34,6 +34,7 @@ const state = {
   updateBusy: false,
   updateError: null,
   updateProgress: null,
+  updateHandoff: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -1016,6 +1017,7 @@ async function installUpdate() {
   );
   if (!confirmed) return;
   state.updateBusy = true;
+  state.updateHandoff = false;
   state.updateError = null;
   state.updateProgress = {
     stage: 'starting',
@@ -1031,6 +1033,12 @@ async function installUpdate() {
     // still alive while the new one starts.
     toast('Update ready. Restarting…', 'success', 6000);
   } catch (error) {
+    // Once the new version has been handed off the backend exits, which can
+    // close the IPC channel. That is success, not a failure.
+    if (state.updateHandoff) {
+      toast('Update ready. Restarting…', 'success', 6000);
+      return;
+    }
     state.updateError = prettyError(error);
     toast(state.updateError, 'error', 7000);
     state.updateBusy = false;
@@ -1107,6 +1115,7 @@ async function handleProgress(p) {
       return;
     }
     state.updateProgress = p;
+    if (p.stage === 'installing') state.updateHandoff = true;
     updateUpdateProgressUI();
   }
 }
