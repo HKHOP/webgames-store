@@ -650,7 +650,7 @@ async function fetchCatalog(manual = false) {
     state.catalogMeta = {
       url: res.url || '',
       offline: Boolean(res.offline),
-      fetchedAt: res.fetchedAt || 0,
+      fetchedAt: res.fetched_at || 0,
     };
     state.catalogError = null;
     if (manual) {

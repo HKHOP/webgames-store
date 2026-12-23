@@ -1396,7 +1396,7 @@ button {
 
 /* ----------------------------- Responsive ---------------------------- */
 
-@media (max-width: 980px) {
+@media (max-width: 840px) {
   :root {
     --sidebar-w: 74px;
   }
