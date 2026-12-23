@@ -1,25 +1,136 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#7c3aed"/>
-      <stop offset="1" stop-color="#4338ca"/>
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="0.42" stop-color="#5b4cf0"/>
+      <stop offset="0.78" stop-color="#312e81"/>
+      <stop offset="1" stop-color="#191536"/>
     </linearGradient>
-    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+    <radialGradient id="glowTop" cx="0.2" cy="0.08" r="0.85">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="0.45" stop-color="#c4b5fd" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBottom" cx="0.88" cy="0.94" r="0.7">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#818cf8" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#818cf8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pad" x1="0.15" y1="0" x2="0.72" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e6e4ff"/>
+      <stop offset="0.55" stop-color="#f1eeff"/>
+      <stop offset="1" stop-color="#d6d0fb"/>
     </linearGradient>
+    <linearGradient id="padEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#b9aef5" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="dpad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b21b6"/>
+      <stop offset="1" stop-color="#3b1d8f"/>
+    </linearGradient>
+    <linearGradient id="btnAmber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fde047"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="btnRose" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fda4af"/>
+      <stop offset="1" stop-color="#e11d48"/>
+    </linearGradient>
+    <linearGradient id="btnGreen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6ee7b7"/>
+      <stop offset="1" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="btnSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset="1" stop-color="#0284c7"/>
+    </linearGradient>
+    <filter id="padShadow" x="-25%" y="-25%" width="150%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="24"/>
+      <feOffset dx="0" dy="26" result="offsetblur"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.42"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="softBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="976" height="976" rx="228"/>
+    </clipPath>
+    <clipPath id="padClip">
+      <path d="M 366 356 C 268 356 174 408 148 520 C 122 630 138 742 222 758 C 292 772 338 712 374 660 C 400 622 430 604 470 604 L 554 604 C 594 604 624 622 650 660 C 686 712 732 772 802 758 C 886 742 902 630 876 520 C 850 408 756 356 658 356 C 602 356 560 382 528 398 C 516 404 508 404 496 398 C 464 382 422 356 366 356 Z"/>
+    </clipPath>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="112" cy="104" r="128" fill="#ffffff" opacity="0.10"/>
-  <circle cx="424" cy="436" r="168" fill="#1e1b4b" opacity="0.20"/>
-  <path d="M164 176h184c50 0 86 44 102 108 13 55-15 96-55 96-27 0-43-16-61-39-13-17-27-25-47-25h-62c-20 0-34 8-47 25-18 23-34 39-61 39-40 0-68-41-55-96 16-64 52-108 102-108z" fill="url(#pad)"/>
-  <rect x="146" y="246" width="74" height="24" rx="7" fill="#5b46e8"/>
-  <rect x="171" y="221" width="24" height="74" rx="7" fill="#5b46e8"/>
-  <circle cx="352" cy="248" r="15" fill="#f43f5e"/>
-  <circle cx="382" cy="278" r="15" fill="#f59e0b"/>
-  <circle cx="322" cy="278" r="15" fill="#22c55e"/>
-  <circle cx="352" cy="308" r="15" fill="#38bdf8"/>
-  <rect x="232" y="212" width="48" height="10" rx="5" fill="#5b46e8" opacity="0.55"/>
-  <circle cx="232" cy="282" r="8" fill="#5b46e8" opacity="0.55"/>
-  <circle cx="280" cy="282" r="8" fill="#5b46e8" opacity="0.55"/>
+
+  <!-- Background tile -->
+  <rect x="24" y="24" width="976" height="976" rx="228" fill="url(#bg)"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="976" height="976" fill="url(#glowTop)"/>
+    <rect x="24" y="24" width="976" height="976" fill="url(#glowBottom)"/>
+
+    <!-- Web/orbit lines -->
+    <g fill="none" stroke="#ffffff" stroke-width="6" opacity="0.12">
+      <circle cx="512" cy="548" r="352"/>
+      <ellipse cx="512" cy="548" rx="352" ry="124"/>
+      <ellipse cx="512" cy="548" rx="148" ry="352"/>
+    </g>
+    <g fill="#ffffff" opacity="0.55">
+      <circle cx="826" cy="366" r="9"/>
+      <circle cx="206" cy="668" r="8"/>
+      <circle cx="662" cy="192" r="6"/>
+    </g>
+    <path d="M 828 196 l 12 32 32 12 -32 12 -12 32 -12 -32 -32 -12 32 -12 z" fill="#ffffff" opacity="0.62"/>
+    <path d="M 196 302 l 8 21 21 8 -21 8 -8 21 -8 -21 -21 -8 21 -8 z" fill="#ffffff" opacity="0.4"/>
+
+    <!-- Ambient glow behind controller -->
+    <ellipse cx="512" cy="590" rx="315" ry="170" fill="#ffffff" opacity="0.16" filter="url(#softBlur)"/>
+
+    <!-- Controller -->
+    <g filter="url(#padShadow)">
+      <path d="M 366 356 C 268 356 174 408 148 520 C 122 630 138 742 222 758 C 292 772 338 712 374 660 C 400 622 430 604 470 604 L 554 604 C 594 604 624 622 650 660 C 686 712 732 772 802 758 C 886 742 902 630 876 520 C 850 408 756 356 658 356 C 602 356 560 382 528 398 C 516 404 508 404 496 398 C 464 382 422 356 366 356 Z" fill="url(#pad)" stroke="url(#padEdge)" stroke-width="8"/>
+    </g>
+
+    <g clip-path="url(#padClip)">
+      <!-- Soft shading and top sheen -->
+      <path d="M 124 420 C 230 370 360 350 512 424 C 664 350 794 370 900 420 L 900 320 L 124 320 Z" fill="#ffffff" opacity="0.5"/>
+      <path d="M 170 690 C 250 760 340 710 392 644 C 426 600 452 596 512 596 C 572 596 598 600 632 644 C 684 710 774 760 854 690 L 880 780 L 144 780 Z" fill="#7c6fe0" opacity="0.16"/>
+      <ellipse cx="512" cy="640" rx="150" ry="42" fill="#8b7cf0" opacity="0.12"/>
+    </g>
+
+    <!-- D-pad -->
+    <g>
+      <rect x="234" y="518" width="120" height="42" rx="13" fill="url(#dpad)"/>
+      <rect x="273" y="479" width="42" height="120" rx="13" fill="url(#dpad)"/>
+      <rect x="242" y="522" width="104" height="8" rx="4" fill="#ffffff" opacity="0.2"/>
+      <rect x="277" y="487" width="8" height="104" rx="4" fill="#ffffff" opacity="0.2"/>
+      <circle cx="294" cy="539" r="9" fill="#3b1d8f"/>
+    </g>
+
+    <!-- Face buttons -->
+    <g>
+      <circle cx="712" cy="478" r="27" fill="url(#btnAmber)"/>
+      <circle cx="775" cy="541" r="27" fill="url(#btnRose)"/>
+      <circle cx="712" cy="604" r="27" fill="url(#btnGreen)"/>
+      <circle cx="649" cy="541" r="27" fill="url(#btnSky)"/>
+      <circle cx="703" cy="468" r="8" fill="#ffffff" opacity="0.5"/>
+      <circle cx="766" cy="531" r="8" fill="#ffffff" opacity="0.45"/>
+      <circle cx="703" cy="594" r="8" fill="#ffffff" opacity="0.45"/>
+      <circle cx="640" cy="531" r="8" fill="#ffffff" opacity="0.5"/>
+    </g>
+
+    <!-- Center controls -->
+    <g fill="#5b46c9" opacity="0.4">
+      <rect x="486" y="532" width="52" height="11" rx="5.5"/>
+      <circle cx="494" cy="566" r="7"/>
+      <circle cx="530" cy="566" r="7"/>
+    </g>
+
+    <!-- Edge accent -->
+    <rect x="24" y="24" width="976" height="976" rx="228" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="4"/>
+  </g>
 </svg>

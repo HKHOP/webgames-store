@@ -27,6 +27,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "HKHOP",
+    "homepage": "https://github.com/HKHOP/webgames-store",
+    "copyright": "Copyright © 2026 HKHOP",
+    "license": "MIT",
     "category": "Game",
     "shortDescription": "A store for web-based games",
     "longDescription": "Install and launch web-based games in a self-contained Chromium runtime with WebGPU and discrete GPU acceleration.",

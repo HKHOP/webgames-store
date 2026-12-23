@@ -4,19 +4,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn create_shortcuts(game: &InstalledGame, icon: Option<&Path>) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Could not find the store executable: {e}"))?;
-    let exe = fs::canonicalize(&exe).unwrap_or(exe);
     #[cfg(target_os = "linux")]
     {
-        create_linux_shortcuts(game, &exe, icon)
+        create_linux_shortcuts(game, icon)
     }
     #[cfg(target_os = "windows")]
     {
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Could not find the store executable: {e}"))?;
+        let exe = fs::canonicalize(&exe).unwrap_or(exe);
         create_windows_shortcuts(game, &exe, icon)
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
-        let _ = (game, &exe, icon);
+        let _ = (game, icon);
         Ok(())
     }
 }
@@ -76,7 +77,6 @@ fn linux_desktop_paths(game: &InstalledGame) -> (Option<PathBuf>, PathBuf) {
 fn write_linux_desktop(
     path: &Path,
     game: &InstalledGame,
-    exe: &Path,
     icon: Option<&Path>,
 ) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -88,14 +88,14 @@ fn write_linux_desktop(
     } else {
         game.entry.description.clone()
     };
+    let comment: String = comment.chars().take(200).collect();
     let mut lines = vec![
         "[Desktop Entry]".to_string(),
         "Type=Application".to_string(),
         format!("Name={}", desktop_text(&game.entry.name)),
         format!("Comment={}", desktop_text(&comment)),
         format!(
-            "Exec={} --launch {}",
-            desktop_exec_quote(&exe.to_string_lossy()),
+            "Exec=webgames-store --launch {}",
             desktop_exec_quote(&game.entry.id)
         ),
         "Terminal=false".to_string(),
@@ -117,19 +117,15 @@ fn write_linux_desktop(
 }
 
 #[cfg(target_os = "linux")]
-fn create_linux_shortcuts(
-    game: &InstalledGame,
-    exe: &Path,
-    icon: Option<&Path>,
-) -> Result<(), String> {
+fn create_linux_shortcuts(game: &InstalledGame, icon: Option<&Path>) -> Result<(), String> {
     let mut errors = Vec::new();
     let (desktop_file, app_file) = linux_desktop_paths(game);
     if let Some(path) = desktop_file {
-        if let Err(e) = write_linux_desktop(&path, game, exe, icon) {
+        if let Err(e) = write_linux_desktop(&path, game, icon) {
             errors.push(e);
         }
     }
-    if let Err(e) = write_linux_desktop(&app_file, game, exe, icon) {
+    if let Err(e) = write_linux_desktop(&app_file, game, icon) {
         errors.push(e);
     }
     if errors.is_empty() {
@@ -156,7 +152,6 @@ fn ps_quote(s: &str) -> String {
 #[cfg(target_os = "windows")]
 fn create_lnk(
     link: &Path,
-    target: &Path,
     args: &str,
     workdir: &Path,
     icon_location: &str,
@@ -166,11 +161,13 @@ fn create_lnk(
         fs::create_dir_all(parent)
             .map_err(|e| format!("Could not create shortcut folder: {e}"))?;
     }
+    // Launch through `cmd.exe /c webgames-store ...` so the shortcut relies on
+    // the registered `webgames-store` PATH command instead of embedding the
+    // app's location. If the app is updated/moved, the shortcut keeps working.
     let script = format!(
-        "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut({}); $s.TargetPath = {}; $s.Arguments = {}; $s.WorkingDirectory = {}; $s.Description = {}; $s.IconLocation = {}; $s.Save()",
+        "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut({}); $s.TargetPath = $env:ComSpec; $s.Arguments = {}; $s.WorkingDirectory = {}; $s.Description = {}; $s.IconLocation = {}; $s.WindowStyle = 7; $s.Save()",
         ps_quote(&link.to_string_lossy()),
-        ps_quote(&target.to_string_lossy()),
-        ps_quote(args),
+        ps_quote(&format!(" /d /c webgames-store {args}")),
         ps_quote(&workdir.to_string_lossy()),
         ps_quote(description),
         ps_quote(icon_location),
@@ -218,7 +215,7 @@ fn create_windows_shortcuts(
     exe: &Path,
     icon: Option<&Path>,
 ) -> Result<(), String> {
-    let workdir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let workdir = exe.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
     let args = format!("--launch \"{}\"", game.entry.id);
     let icon_location = match icon {
         Some(p) if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("ico")).unwrap_or(false) => {
@@ -226,20 +223,20 @@ fn create_windows_shortcuts(
         }
         _ => format!("{},0", exe.to_string_lossy()),
     };
-    let description = if game.entry.description.trim().is_empty() {
+    let description: String = if game.entry.description.trim().is_empty() {
         format!("Play {}", game.entry.name)
     } else {
-        game.entry.description.clone()
+        game.entry.description.chars().take(200).collect()
     };
     let (desktop, start_menu) = windows_shortcut_paths(game);
     let mut errors = Vec::new();
     if let Some(link) = desktop {
-        if let Err(e) = create_lnk(&link, exe, &args, workdir, &icon_location, &description) {
+        if let Err(e) = create_lnk(&link, &args, &workdir, &icon_location, &description) {
             errors.push(e);
         }
     }
     if let Some(link) = start_menu {
-        if let Err(e) = create_lnk(&link, exe, &args, workdir, &icon_location, &description) {
+        if let Err(e) = create_lnk(&link, &args, &workdir, &icon_location, &description) {
             errors.push(e);
         }
     }

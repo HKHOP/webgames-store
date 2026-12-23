@@ -1,0 +1,193 @@
+use crate::util;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[cfg(target_os = "linux")]
+const APP_ICON_PNG: &[u8] = include_bytes!("../icons/128x128@2x.png");
+const SHIM_MARKER: &str = "Managed by WebGames Store";
+#[cfg(target_os = "linux")]
+const PROFILE_MARKER: &str = "# Added by WebGames Store";
+
+/// Make the `webgames-store` command available on PATH and register the app
+/// for the desktop environment. Shortcuts can then call `webgames-store`
+/// instead of embedding the executable path, and moving the app is repaired
+/// the next time the app is started.
+pub fn register_cli() {
+    #[cfg(target_os = "linux")]
+    {
+        if let Err(err) = register_linux() {
+            util::log_launch_error("integration", &err);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Err(err) = register_windows() {
+            util::log_launch_error("integration", &err);
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        let _ = SHIM_MARKER;
+    }
+}
+
+/// Write `content` to `path` atomically, but only if the contents differ.
+fn write_if_changed(path: &Path, content: &[u8]) -> Result<bool, String> {
+    if let Ok(existing) = fs::read(path) {
+        if existing == content {
+            return Ok(false);
+        }
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+    }
+    let tmp = path.with_extension("tmp-wgs");
+    fs::write(&tmp, content).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        // Windows rename cannot replace an existing file; fall back to direct write.
+        fs::write(path, content).map_err(|e| format!("Could not write {}: {err} ({e})", path.display()))?;
+    }
+    Ok(true)
+}
+
+#[cfg(target_os = "linux")]
+fn sh_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_app_target() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Could not determine the application executable: {e}"))?;
+    let exe = fs::canonicalize(&exe).unwrap_or(exe);
+
+    // Only trust `$APPIMAGE` when this process really is running from the
+    // AppImage's mount (APPDIR). Otherwise a shell started inside some other
+    // AppImage would leak its `$APPIMAGE` variable into a plain binary run.
+    if let (Some(appimage), Some(appdir)) =
+        (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"))
+    {
+        let appimage = PathBuf::from(appimage);
+        let appdir = PathBuf::from(appdir);
+        if !appimage.as_os_str().is_empty() {
+            let inside = exe.starts_with(&appdir)
+                || fs::canonicalize(&appdir)
+                    .map(|dir| exe.starts_with(dir))
+                    .unwrap_or(false);
+            if inside {
+                return Ok(fs::canonicalize(&appimage).unwrap_or(appimage));
+            }
+        }
+    }
+    Ok(exe)
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_local_bin_in_path(home: &Path, local_bin: &Path) {
+    let already_in_path = std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).any(|entry| entry == local_bin))
+        .unwrap_or(false);
+    if already_in_path {
+        return;
+    }
+    // Only touch files that already exist so we do not create unexpected dotfiles.
+    for name in [".profile", ".bashrc", ".zshrc"] {
+        let path = home.join(name);
+        let Ok(existing) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if existing.contains(PROFILE_MARKER) {
+            continue;
+        }
+        let block = format!(
+            "\n{marker}\ncase \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) export PATH=\"$HOME/.local/bin:$PATH\" ;; esac\n",
+            marker = PROFILE_MARKER
+        );
+        let mut updated = existing;
+        if !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(&block);
+        let _ = fs::write(&path, updated);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn register_linux() -> Result<(), String> {
+    let home = dirs::home_dir().ok_or_else(|| "Could not determine the home directory".to_string())?;
+    let target = linux_app_target()?;
+    let target_str = target.to_string_lossy().to_string();
+
+    // 1. `webgames-store` wrapper in ~/.local/bin so shortcuts can call the
+    //    command by name regardless of where the AppImage/binary lives.
+    let local_bin = home.join(".local").join("bin");
+    let wrapper_path = local_bin.join("webgames-store");
+    let wrapper = format!(
+        "#!/bin/sh\n# {SHIM_MARKER}\nexec {} \"$@\"\n",
+        sh_quote(&target_str)
+    );
+    let changed = write_if_changed(&wrapper_path, wrapper.as_bytes())?;
+    if changed {
+        set_executable(&wrapper_path)?;
+    } else {
+        ensure_executable(&wrapper_path);
+    }
+    ensure_local_bin_in_path(&home, &local_bin);
+
+    // 2. App menu entry + icon (AppImage desktop integration without root).
+    let data_dir = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| home.join(".local").join("share"));
+    let icon_dir = data_dir.join("icons").join("hicolor").join("256x256").join("apps");
+    write_if_changed(&icon_dir.join("webgames-store.png"), APP_ICON_PNG)?;
+    let desktop_dir = data_dir.join("applications");
+    let desktop = format!(
+        "[Desktop Entry]\nType=Application\nName=WebGames Store\nComment=A store for web-based games\nExec=webgames-store\nIcon=webgames-store\nTerminal=false\nCategories=Game;Network;\nKeywords=games;store;webgames;\nStartupWMClass=webgames-store\n"
+    );
+    let desktop_path = desktop_dir.join("webgames-store.desktop");
+    if write_if_changed(&desktop_path, desktop.as_bytes())? {
+        set_executable(&desktop_path)?;
+    }
+
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn set_executable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("Could not make {} executable: {e}", path.display()))
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_executable(path: &Path) {
+    let Ok(meta) = fs::metadata(path) else {
+        return;
+    };
+    use std::os::unix::fs::PermissionsExt;
+    if meta.permissions().mode() & 0o111 != 0o111 {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn register_windows() -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Could not determine the application executable: {e}"))?;
+    let exe = fs::canonicalize(&exe).unwrap_or(exe);
+    // `%LOCALAPPDATA%\Microsoft\WindowsApps` is on the user PATH by default on
+    // Windows 10/11, so a small shim there makes `webgames-store` available
+    // even without the installer (and is rewritten if the exe is moved).
+    let Ok(local_app_data) = std::env::var("LOCALAPPDATA") else {
+        return Err("LOCALAPPDATA is not set".to_string());
+    };
+    let shim_dir = PathBuf::from(local_app_data)
+        .join("Microsoft")
+        .join("WindowsApps");
+    let shim_path = shim_dir.join("webgames-store.cmd");
+    let shim = format!("@echo off\r\nrem {SHIM_MARKER}\r\n\"{}\" %*\r\n", exe.to_string_lossy());
+    write_if_changed(&shim_path, shim.as_bytes())?;
+    Ok(())
+}

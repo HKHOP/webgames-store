@@ -17,14 +17,34 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Each game folder gets its own hard-linked copy (`games/<Game Name>/runtime/`) so it is self-contained while sharing disk space with the cache
   - Automatically updated to the latest Stable version when a newer one is available (games are relinked and old cached versions are cleaned up)
   - Cache size can be inspected and cleaned from Settings
-- **Per-game launcher** via the store executable: `webgames-store --launch <game-id>`
+- **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
   - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall
+  - Shortcuts invoke `webgames-store` from `PATH` rather than embedding the app's location; the app/installer registers the command, so moving the app does not break shortcuts
 - **Isolated game data**: each game has its own `profile/` folder passed as Chromium's `--user-data-dir`
 - **WebGPU + discrete GPU**:
   - Launches games with WebGPU and GPU rasterization enabled (`--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`, `--enable-gpu-rasterization`, `--force-high-performance-gpu`)
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
   - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics; enables Vulkan on Linux
 - **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management
+- **Installers**:
+  - **Linux AppImage**: single-file bundle. On first launch it registers `~/.local/bin/webgames-store`, adds `~/.local/bin` to your PATH (if needed), and installs the app-menu entry and icon under `~/.local/share`.
+  - **Windows NSIS installer**: lightweight per-user installer (~4 MB, no admin required) that installs to `%LOCALAPPDATA%\WebGames Store`, adds the install directory to the user `PATH`, creates desktop and Start Menu shortcuts, and cleans up the `PATH` entry on uninstall. WebView2 uses the lightweight download bootstrapper (already present on Windows 10/11). The app also maintains a `webgames-store.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps` so the command works even if the executable is moved.
+- **App icon**: custom SVG source in [`assets/icon.svg`](assets/icon.svg), rendered to all platform icon formats with `npm run icon`.
+
+## Install
+
+### Linux (AppImage)
+
+```bash
+chmod +x "WebGames Store_0.1.0_amd64.AppImage"
+./"WebGames Store_0.1.0_amd64.AppImage"
+```
+
+Or build it locally with `npm run build` (output in `src-tauri/target/release/bundle/appimage/`). Once launched, `webgames-store` is available on `PATH` (via `~/.local/bin/webgames-store`) and the app appears in your application menu. If you move the AppImage, launch it once from the new location and the wrapper/desktop entry update themselves.
+
+### Windows (NSIS installer)
+
+Run `WebGames Store_0.1.0_x64-setup.exe` (output in `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/` when cross-compiled, or `src-tauri/target/release/bundle/nsis/` on Windows). It installs per-user, adds `webgames-store` to `PATH`, and creates shortcuts.
 
 ## Catalog format
 
@@ -62,23 +82,36 @@ Prerequisites:
 
 ```bash
 npm install
-npm run dev        # run in development
-npm run build      # build release app
+npm run dev               # run in development
+npm run build             # build native installer (AppImage on Linux, NSIS on Windows)
+npm run build:appimage    # Linux AppImage
+npm run build:windows     # Windows NSIS installer (on Windows)
+npm run build:windows-cross  # Windows NSIS installer cross-compiled from Linux
+npm run icon              # regenerate platform icons from assets/icon.svg
 ```
 
-The frontend is static (`ui/`), so no frontend bundler step is needed.
+The frontend is static (`ui/`), so no frontend bundler step is needed. The Rust profiles are tuned for fast builds while keeping release runtime speed:
+
+- `dev`: `opt-level = 0`, line-tables-only debug info, incremental.
+- `release`: `opt-level = 3` (fast runtime), `lto = false`, `codegen-units = 16` (fast compile/link instead of slow full LTO), `panic = "abort"`, stripped.
 
 ## Cross-compiling Windows from Linux
 
-The Windows executable can be built from Linux with the MinGW GNU toolchain:
+The Windows executable and NSIS installer can be built from Linux with the MinGW GNU toolchain plus `makensis`:
 
 ```bash
 rustup target add x86_64-pc-windows-gnu
-# Install mingw-w64 (provides x86_64-w64-mingw32-gcc and windres)
-cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-gnu
+# Install mingw-w64 (x86_64-w64-mingw32-gcc, windres) and NSIS (makensis)
+# Tauri looks for `makensis` on PATH, or set NSIS_PATH to its directory and
+# NSISDIR to the NSIS data directory (needed by extracted/portable NSIS builds).
+npm run build:windows-cross
 ```
 
-Output: `src-tauri/target/x86_64-pc-windows-gnu/release/webgames-store.exe`
+Outputs:
+- `src-tauri/target/x86_64-pc-windows-gnu/release/webgames-store.exe`
+- `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/WebGames Store_0.1.0_x64-setup.exe`
+
+CI builds both installers on GitHub Actions (see `.github/workflows/build.yml`) and uploads them as artifacts.
 
 ## How launching works
 
@@ -88,7 +121,7 @@ Shortcuts and the Play button run:
 webgames-store --launch <game-id>
 ```
 
-The executable handles `--launch` before starting the Tauri GUI: it finds the installed game's `game.json`, launches the game's hard-linked Chromium runtime with `--app=<url>`, `--user-data-dir=<game>/profile`, and the WebGPU / discrete-GPU flags, then exits. If a launcher fails, the error is written to `<data folder>/logs/launcher.log`.
+`webgames-store` is resolved from `PATH` (the app/installer registers it). The executable handles `--launch` before starting the Tauri GUI: it finds the installed game's `game.json`, launches the game's hard-linked Chromium runtime with `--app=<url>`, `--user-data-dir=<game>/profile`, and the WebGPU / discrete-GPU flags, then exits. If a launcher fails, the error is written to `<data folder>/logs/launcher.log`.
 
 ## License
 

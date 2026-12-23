@@ -3,6 +3,7 @@
 mod catalog;
 mod commands;
 mod games;
+mod integration;
 mod launcher;
 mod linkmeta;
 mod runtime;
@@ -33,6 +34,7 @@ fn parse_launch_arg(args: &[String]) -> Option<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    integration::register_cli();
     if let Some(game_id) = parse_launch_arg(&args) {
         if let Err(err) = launcher::launch_installed_game(&game_id) {
             util::log_launch_error(&game_id, &err);
