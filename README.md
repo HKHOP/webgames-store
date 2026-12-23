@@ -35,6 +35,8 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 
 ## Install
 
+Prebuilt installers are attached to [GitHub Releases](https://github.com/HKHOP/webgames-store/releases) for `v*` tags. You can also build them locally.
+
 ### Linux (AppImage)
 
 ```bash
