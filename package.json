@@ -1,7 +1,7 @@
 {
   "name": "webgames-store",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "scripts": {
     "tauri": "tauri",
@@ -10,7 +10,8 @@
     "build:appimage": "tauri build --bundles appimage",
     "build:windows": "tauri build --bundles nsis",
     "build:windows-cross": "tauri build --target x86_64-pc-windows-gnu --bundles nsis",
-    "icon": "tauri icon"
+    "icon": "tauri icon",
+    "version:bump": "node scripts/bump-version.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"
