@@ -3,7 +3,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
-const APP_ICON_PNG: &[u8] = include_bytes!("../icons/128x128@2x.png");
+const APP_ID: &str = "com.hkhop.webgamesstore";
+#[cfg(target_os = "linux")]
+const APP_ICONS: &[(&str, &[u8])] = &[
+    ("32x32", include_bytes!("../icons/32x32.png")),
+    ("64x64", include_bytes!("../icons/64x64.png")),
+    ("128x128", include_bytes!("../icons/128x128.png")),
+    ("256x256", include_bytes!("../icons/128x128@2x.png")),
+    ("512x512", include_bytes!("../icons/icon.png")),
+];
 const SHIM_MARKER: &str = "Managed by WebGames Store";
 #[cfg(target_os = "linux")]
 const PROFILE_MARKER: &str = "# Added by WebGames Store";
@@ -173,22 +181,79 @@ fn register_linux() -> Result<(), String> {
     ensure_local_bin_in_path(&home, &local_bin);
 
     // 2. App menu entry + icon (AppImage desktop integration without root).
+    //    The desktop file basename and StartupWMClass match the GTK
+    //    application id (`com.hkhop.webgamesstore`), which is what Wayland
+    //    compositors use to attach the icon and group windows in the taskbar.
     let data_dir = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| home.join(".local").join("share"));
-    let icon_dir = data_dir.join("icons").join("hicolor").join("256x256").join("apps");
-    write_if_changed(&icon_dir.join("webgames-store.png"), APP_ICON_PNG)?;
+    let hicolor = data_dir.join("icons").join("hicolor");
+    let mut changed = false;
+    for (size, png) in APP_ICONS {
+        let icon_dir = hicolor.join(size).join("apps");
+        changed |= write_if_changed(&icon_dir.join(format!("{APP_ID}.png")), png)?;
+    }
     let desktop_dir = data_dir.join("applications");
     let desktop = format!(
-        "[Desktop Entry]\nType=Application\nName=WebGames Store\nComment=A store for web-based games\nExec=webgames-store\nIcon=webgames-store\nTerminal=false\nCategories=Game;Network;\nKeywords=games;store;webgames;\nStartupWMClass=webgames-store\n"
+        "[Desktop Entry]\nType=Application\nName=WebGames Store\nComment=A store for web-based games\nExec=webgames-store\nIcon={APP_ID}\nTerminal=false\nCategories=Game;Network;\nKeywords=games;store;webgames;\nStartupWMClass={APP_ID}\n"
     );
-    let desktop_path = desktop_dir.join("webgames-store.desktop");
+    let desktop_path = desktop_dir.join(format!("{APP_ID}.desktop"));
     if write_if_changed(&desktop_path, desktop.as_bytes())? {
         set_executable(&desktop_path)?;
+        changed = true;
+    }
+    let user_desktop = dirs::desktop_dir()
+        .or_else(|| {
+            let fallback = home.join("Desktop");
+            fallback.is_dir().then_some(fallback)
+        })
+        .filter(|dir| dir.is_dir());
+    if let Some(user_desktop) = user_desktop {
+        let shortcut = user_desktop.join("WebGames Store.desktop");
+        if write_if_changed(&shortcut, desktop.as_bytes())? {
+            set_executable(&shortcut)?;
+            changed = true;
+        }
+    }
+    // Remove files written by earlier versions so only one menu entry and
+    // icon name are registered.
+    if fs::remove_file(desktop_dir.join("webgames-store.desktop")).is_ok() {
+        changed = true;
+    }
+    for size in ["16x16", "24x24", "32x32", "48x48", "64x64", "128x128", "256x256", "512x512"] {
+        if fs::remove_file(hicolor.join(size).join("apps").join("webgames-store.png")).is_ok() {
+            changed = true;
+        }
+    }
+    if changed {
+        refresh_linux_caches(&hicolor);
     }
 
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn refresh_linux_caches(hicolor: &Path) {
+    use std::process::{Command, Stdio};
+    // Drop a potentially stale GTK icon cache, then let GTK/KDE refresh so
+    // the launcher and taskbar show the new icon immediately.
+    let _ = fs::remove_file(hicolor.join("icon-theme.cache"));
+    let _ = Command::new("kbuildsycoca6")
+        .arg("--noincremental")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if let Some(dir) = hicolor.to_str() {
+        let _ = Command::new("gtk-update-icon-cache")
+            .arg("-f")
+            .arg("-t")
+            .arg("-q")
+            .arg(dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
 }
 
 #[cfg(target_os = "linux")]
