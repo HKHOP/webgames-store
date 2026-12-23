@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebGames Store</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 512 512" width="34" height="34">
+              <defs>
+                <linearGradient id="brand-bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#8b5cf6" />
+                  <stop offset="1" stop-color="#4f46e5" />
+                </linearGradient>
+              </defs>
+              <rect width="512" height="512" rx="120" fill="url(#brand-bg)" />
+              <path d="M164 176h184c50 0 86 44 102 108 13 55-15 96-55 96-27 0-43-16-61-39-13-17-27-25-47-25h-62c-20 0-34 8-47 25-18 23-34 39-61 39-40 0-68-41-55-96 16-64 52-108 102-108z" fill="#ffffff" />
+              <rect x="146" y="246" width="74" height="24" rx="7" fill="#5b46e8" />
+              <rect x="171" y="221" width="24" height="74" rx="7" fill="#5b46e8" />
+              <circle cx="352" cy="248" r="15" fill="#f43f5e" />
+              <circle cx="382" cy="278" r="15" fill="#f59e0b" />
+              <circle cx="322" cy="278" r="15" fill="#22c55e" />
+              <circle cx="352" cy="308" r="15" fill="#38bdf8" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">WebGames</span>
+            <span class="brand-sub">Store</span>
+          </div>
+        </div>
+
+        <nav class="nav" aria-label="Main navigation">
+          <button class="nav-item active" data-view="store" type="button">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+            </span>
+            <span class="nav-label">Store</span>
+          </button>
+          <button class="nav-item" data-view="library" type="button">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9 3v18"/><path d="M13 8h3"/><path d="M13 12h3"/></svg>
+            </span>
+            <span class="nav-label">Library</span>
+            <span id="library-count" class="nav-count">0</span>
+          </button>
+          <button class="nav-item" data-view="settings" type="button">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+            </span>
+            <span class="nav-label">Settings</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="gpu-badge" title="Installed games launch with WebGPU enabled and prefer the discrete GPU.">
+            <span class="gpu-dot"></span>
+            <span>WebGPU · Discrete GPU</span>
+          </div>
+          <button id="refresh-btn" class="sidebar-refresh" type="button">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span>Refresh catalog</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main" id="main-scroll">
+        <header class="topbar">
+          <button id="back-btn" class="back-btn hidden" type="button" aria-label="Go back">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+            <span>Back</span>
+          </button>
+          <div id="search-wrap" class="search-wrap">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input id="search-input" type="search" placeholder="Search games..." autocomplete="off" spellcheck="false" />
+          </div>
+          <div id="catalog-status" class="status-chip">
+            <span class="status-dot"></span>
+            <span id="catalog-status-text">Loading catalog…</span>
+          </div>
+        </header>
+
+        <div id="runtime-banner" class="runtime-banner hidden" role="status">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="runtime-banner-body">
+            <div class="runtime-banner-head">
+              <span id="runtime-banner-text">Updating Chromium runtime…</span>
+              <span id="runtime-banner-pct" class="muted"></span>
+            </div>
+            <div id="runtime-banner-bar-wrap" class="bar">
+              <div id="runtime-banner-bar" class="bar-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <section id="view-store" class="view active">
+          <div class="hero">
+            <div class="hero-glow"></div>
+            <div class="hero-content">
+              <span class="eyebrow">Browser games, installed properly</span>
+              <h2>Discover your next favorite web game</h2>
+              <p>Every title runs in its own isolated Chromium profile with WebGPU enabled and discrete GPU acceleration. One click installs it to your library and creates a launcher shortcut.</p>
+              <div class="hero-stats">
+                <span class="hero-pill"><strong id="store-count">0</strong> games in catalog</span>
+                <span class="hero-pill"><strong id="store-installed-count">0</strong> installed</span>
+                <span class="hero-pill">Auto-updating catalog</span>
+              </div>
+            </div>
+          </div>
+          <div id="game-grid" class="game-grid"></div>
+          <div id="empty-store" class="empty hidden">
+            <div class="empty-icon">🎮</div>
+            <h3>No games found</h3>
+            <p id="empty-store-text">Try a different search or refresh the catalog.</p>
+          </div>
+        </section>
+
+        <section id="view-library" class="view">
+          <div class="section-head">
+            <div>
+              <h2>Your Library</h2>
+              <p id="library-sub" class="muted">Games installed on this device.</p>
+            </div>
+          </div>
+          <div id="library-grid" class="game-grid"></div>
+          <div id="empty-library" class="empty hidden">
+            <div class="empty-icon">📦</div>
+            <h3>Your library is empty</h3>
+            <p>Install a game from the store and it will show up here.</p>
+            <button id="empty-library-btn" class="btn primary" type="button">Browse the store</button>
+          </div>
+        </section>
+
+        <section id="view-detail" class="view"></section>
+        <section id="view-settings" class="view"></section>
+      </main>
+    </div>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <div id="modal" class="modal-backdrop hidden" role="presentation">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <h3 id="modal-title">Are you sure?</h3>
+        <p id="modal-message"></p>
+        <div class="modal-actions">
+          <button id="modal-cancel" class="btn ghost" type="button">Cancel</button>
+          <button id="modal-confirm" class="btn danger" type="button">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="main.js"></script>
+  </body>
+</html>

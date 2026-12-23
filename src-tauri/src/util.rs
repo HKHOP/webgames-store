@@ -1,0 +1,129 @@
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Serialize)]
+pub struct ProgressEvent {
+    pub kind: String,
+    pub game_id: Option<String>,
+    pub version: Option<String>,
+    pub stage: String,
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub message: Option<String>,
+}
+
+pub fn app_data_dir() -> Result<PathBuf, String> {
+    let base = dirs::data_local_dir()
+        .ok_or_else(|| "Could not determine the local application data directory".to_string())?;
+    let folder = if cfg!(target_os = "windows") {
+        "WebGamesStore"
+    } else {
+        "webgames-store"
+    };
+    let dir = base.join(folder);
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create data directory: {e}"))?;
+    Ok(dir)
+}
+
+pub fn games_dir() -> Result<PathBuf, String> {
+    let dir = app_data_dir()?.join("games");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create games directory: {e}"))?;
+    Ok(dir)
+}
+
+pub fn runtime_cache_dir() -> Result<PathBuf, String> {
+    let dir = app_data_dir()?.join("runtime");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create runtime directory: {e}"))?;
+    Ok(dir)
+}
+
+pub fn catalog_cache_path() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("catalog-cache.json"))
+}
+
+pub fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn sanitize_filename(input: &str) -> String {
+    let mut out = String::new();
+    for c in input.chars() {
+        if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    let mut s = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    s = s.trim_matches(|c: char| c == '.' || c == ' ').to_string();
+    if s.is_empty() {
+        s = "game".to_string();
+    }
+    if s.chars().count() > 80 {
+        s = s.chars().take(80).collect::<String>();
+        s = s.trim_end_matches(|c: char| c == '.' || c == ' ').to_string();
+    }
+    if s.is_empty() {
+        s = "game".to_string();
+    }
+    s
+}
+
+pub fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            total += dir_size(&p);
+        } else if meta.is_file() {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+#[cfg(target_os = "windows")]
+pub fn hide_console(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+pub fn log_launch_error(game_id: &str, message: &str) {
+    let Ok(dir) = app_data_dir().map(|d| d.join("logs")) else {
+        return;
+    };
+    let _ = fs::create_dir_all(&dir);
+    let line = format!("[{}] launch '{}' failed: {}\n", now_unix(), game_id, message);
+    let path = dir.join("launcher.log");
+    if let Ok(mut existing) = fs::read_to_string(&path) {
+        if existing.len() > 64 * 1024 {
+            existing = existing[existing.len() - 32 * 1024..].to_string();
+        }
+        existing.push_str(&line);
+        let _ = fs::write(&path, existing);
+    } else {
+        let _ = fs::write(&path, line);
+    }
+}
+
+pub fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .user_agent("WebGamesStore/0.1")
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}

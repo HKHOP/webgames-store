@@ -1,0 +1,16 @@
+{
+  "name": "webgames-store",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:windows": "cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-gnu",
+    "icon": "tauri icon"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

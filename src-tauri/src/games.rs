@@ -1,0 +1,144 @@
+use crate::catalog::GameEntry;
+use crate::util;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct InstalledGame {
+    #[serde(flatten)]
+    pub entry: GameEntry,
+    pub folder: String,
+    pub runtime_version: String,
+    pub installed_at: u64,
+    #[serde(default)]
+    pub last_launched_at: Option<u64>,
+}
+
+pub fn installed_games() -> Result<Vec<InstalledGame>, String> {
+    let dir = util::games_dir()?;
+    let mut games = Vec::new();
+    let entries = fs::read_dir(&dir).map_err(|e| format!("Could not read games directory: {e}"))?;
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let meta_path = entry.path().join("game.json");
+        let Ok(text) = fs::read_to_string(&meta_path) else {
+            continue;
+        };
+        if let Ok(game) = serde_json::from_str::<InstalledGame>(&text) {
+            games.push(game);
+        }
+    }
+    games.sort_by(|a, b| {
+        a.entry
+            .name
+            .to_lowercase()
+            .cmp(&b.entry.name.to_lowercase())
+    });
+    Ok(games)
+}
+
+pub fn find_installed(id: &str) -> Result<Option<InstalledGame>, String> {
+    Ok(installed_games()?.into_iter().find(|g| g.entry.id == id))
+}
+
+pub fn game_dir(game: &InstalledGame) -> Result<PathBuf, String> {
+    Ok(util::games_dir()?.join(&game.folder))
+}
+
+pub fn save_installed(game: &InstalledGame) -> Result<(), String> {
+    let dir = game_dir(game)?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create game folder: {e}"))?;
+    let data = serde_json::to_vec_pretty(game).map_err(|e| e.to_string())?;
+    fs::write(dir.join("game.json"), data)
+        .map_err(|e| format!("Could not save game metadata: {e}"))
+}
+
+pub fn unique_folder_for(entry: &GameEntry) -> Result<String, String> {
+    let games = util::games_dir()?;
+    let base = util::sanitize_filename(&entry.name);
+    let mut candidate = base.clone();
+    let mut index = 2u32;
+    loop {
+        let path = games.join(&candidate);
+        if !path.exists() {
+            return Ok(candidate);
+        }
+        let meta_path = path.join("game.json");
+        if let Ok(text) = fs::read_to_string(&meta_path) {
+            if let Ok(existing) = serde_json::from_str::<InstalledGame>(&text) {
+                if existing.entry.id == entry.id {
+                    return Ok(candidate);
+                }
+            }
+        }
+        candidate = format!("{base}-{index}");
+        index += 1;
+    }
+}
+
+fn extension_from_url(url: &str) -> Option<String> {
+    let no_fragment = url.split(['?', '#']).next().unwrap_or(url);
+    let file = no_fragment.rsplit('/').next().unwrap_or(no_fragment);
+    let ext = file.rsplit('.').next()?.to_lowercase();
+    match ext.as_str() {
+        "png" | "svg" | "jpg" | "jpeg" | "webp" | "ico" | "gif" => Some(ext),
+        _ => None,
+    }
+}
+
+fn sniff_extension(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "png"
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        "jpg"
+    } else if bytes.starts_with(b"\x00\x00\x01\x00") {
+        "ico"
+    } else if bytes.starts_with(b"GIF8") {
+        "gif"
+    } else {
+        "png"
+    }
+}
+
+pub fn find_saved_icon(game_dir: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(game_dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("icon.") && entry.path().is_file() {
+            return Some(entry.path());
+        }
+    }
+    None
+}
+
+pub async fn download_icon(
+    client: &reqwest::Client,
+    entry: &GameEntry,
+    game_dir: &Path,
+) -> Result<PathBuf, String> {
+    let response = client
+        .get(entry.icon.trim())
+        .timeout(std::time::Duration::from_secs(25))
+        .send()
+        .await
+        .map_err(|e| format!("Could not download game icon: {e}"))?;
+    let response = response
+        .error_for_status()
+        .map_err(|e| format!("Game icon download failed: {e}"))?;
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| format!("Could not read game icon: {e}"))?;
+    if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
+        return Err("Game icon is empty or too large".to_string());
+    }
+    let ext = extension_from_url(&entry.icon).unwrap_or_else(|| sniff_extension(&bytes).to_string());
+    let path = game_dir.join(format!("icon.{ext}"));
+    tokio::fs::write(&path, &bytes)
+        .await
+        .map_err(|e| format!("Could not save game icon: {e}"))?;
+    Ok(path)
+}

@@ -1,0 +1,389 @@
+use crate::catalog::{self, CatalogResponse, GameEntry};
+use crate::games::{self, InstalledGame};
+use crate::launcher;
+use crate::runtime::{self, RuntimeSource};
+use crate::shortcuts;
+use crate::util::{self, ProgressEvent};
+use crate::AppState;
+use serde::Serialize;
+use std::collections::HashSet;
+use std::fs;
+use tauri::{AppHandle, State};
+
+#[derive(Serialize, Clone)]
+pub struct RuntimeCacheView {
+    pub version: String,
+    pub size_bytes: u64,
+    pub in_use_by: Vec<String>,
+    pub executable: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct RuntimeStatus {
+    pub latest_version: Option<String>,
+    pub cached_versions: Vec<RuntimeCacheView>,
+    pub update_available: bool,
+    pub offline: bool,
+    pub error: Option<String>,
+    pub data_dir: String,
+    pub catalog_url: String,
+    pub platform: String,
+}
+
+fn emit_error_progress(app: &AppHandle, kind: &str, game_id: Option<&str>, version: Option<&str>, message: &str) {
+    runtime::emit_progress(
+        app,
+        ProgressEvent {
+            kind: kind.to_string(),
+            game_id: game_id.map(str::to_string),
+            version: version.map(str::to_string),
+            stage: "error".to_string(),
+            downloaded: 0,
+            total: None,
+            message: Some(message.to_string()),
+        },
+    );
+}
+
+async fn build_status(
+    client: &reqwest::Client,
+    latest_result: Option<Result<RuntimeSource, String>>,
+) -> RuntimeStatus {
+    let latest = match latest_result {
+        Some(result) => result,
+        None => runtime::fetch_latest(client).await,
+    };
+    let (latest_version, offline, error) = match latest {
+        Ok(source) => (Some(source.version), false, None),
+        Err(err) => (None, true, Some(err)),
+    };
+    let installed = games::installed_games().unwrap_or_default();
+    let cached = runtime::cached_versions().unwrap_or_default();
+    let mut cached_versions = Vec::new();
+    for version in cached {
+        let dir = runtime::cached_version_dir(&version).unwrap_or_default();
+        let size_bytes = if dir.as_os_str().is_empty() {
+            0
+        } else {
+            util::dir_size(&dir)
+        };
+        let in_use_by = installed
+            .iter()
+            .filter(|g| g.runtime_version == version)
+            .map(|g| g.entry.name.clone())
+            .collect();
+        cached_versions.push(RuntimeCacheView {
+            version,
+            size_bytes,
+            in_use_by,
+            executable: runtime::exe_relative().unwrap_or_default(),
+        });
+    }
+    let mut update_available = false;
+    if let Some(ref latest_ver) = latest_version {
+        for game in &installed {
+            let exe_missing = match games::game_dir(game) {
+                Ok(dir) => !launcher::runtime_exe_in(&dir).is_file(),
+                Err(_) => true,
+            };
+            if exe_missing || runtime::is_newer(latest_ver, &game.runtime_version) {
+                update_available = true;
+                break;
+            }
+        }
+    }
+    RuntimeStatus {
+        latest_version,
+        cached_versions,
+        update_available,
+        offline,
+        error,
+        data_dir: util::app_data_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        catalog_url: catalog::catalog_url(),
+        platform: runtime::platform_key().unwrap_or("unknown").to_string(),
+    }
+}
+
+#[tauri::command]
+pub async fn load_catalog() -> Result<CatalogResponse, String> {
+    let client = util::http_client();
+    let url = catalog::catalog_url();
+    match catalog::fetch_remote(&client, &url).await {
+        Ok(catalog) => {
+            let fetched_at = util::now_unix();
+            let _ = catalog::save_cache(&catalog, fetched_at).await;
+            Ok(CatalogResponse {
+                games: catalog.games,
+                url,
+                offline: false,
+                fetched_at,
+            })
+        }
+        Err(err) => match catalog::cached_response(true) {
+            Ok(response) => Ok(response),
+            Err(_) => Err(format!("Could not load the catalog: {err}")),
+        },
+    }
+}
+
+#[tauri::command]
+pub fn list_installed() -> Result<Vec<InstalledGame>, String> {
+    games::installed_games()
+}
+
+#[tauri::command]
+pub async fn install_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<InstalledGame, String> {
+    let _guard = state.op_lock.lock().await;
+    let entry: GameEntry = catalog::find_cached_game(&game_id)?
+        .ok_or_else(|| format!("Game '{game_id}' was not found in the catalog. Refresh the catalog and try again."))?;
+    let client = util::http_client();
+    let existing = games::find_installed(&game_id)?;
+    let source = runtime::resolve_runtime_source(&client).await?;
+
+    if let Err(err) = runtime::ensure_cached(Some(&app), &client, &source, "install", Some(&game_id)).await {
+        emit_error_progress(&app, "install", Some(&game_id), Some(&source.version), &err);
+        return Err(err);
+    }
+
+    runtime::emit_progress(
+        &app,
+        ProgressEvent {
+            kind: "install".to_string(),
+            game_id: Some(game_id.clone()),
+            version: Some(source.version.clone()),
+            stage: "linking".to_string(),
+            downloaded: 0,
+            total: None,
+            message: Some(format!("Installing {}", entry.name)),
+        },
+    );
+
+    let folder = match &existing {
+        Some(g) if games::game_dir(g).map(|d| d.is_dir()).unwrap_or(false) => g.folder.clone(),
+        _ => games::unique_folder_for(&entry)?,
+    };
+    let dir = util::games_dir()?.join(&folder);
+    fs::create_dir_all(dir.join("profile"))
+        .map_err(|e| format!("Could not create the game folder: {e}"))?;
+
+    let cached_dir = runtime::cached_version_dir(&source.version)?;
+    runtime::link_runtime(&cached_dir, &dir)?;
+
+    let icon = match games::download_icon(&client, &entry, &dir).await {
+        Ok(path) => Some(path),
+        Err(_) => games::find_saved_icon(&dir),
+    };
+
+    let installed = InstalledGame {
+        entry: entry.clone(),
+        folder,
+        runtime_version: source.version.clone(),
+        installed_at: existing.as_ref().map(|g| g.installed_at).unwrap_or_else(util::now_unix),
+        last_launched_at: existing.as_ref().and_then(|g| g.last_launched_at),
+    };
+    games::save_installed(&installed)?;
+    launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
+
+    if let Err(err) = shortcuts::create_shortcuts(&installed, icon.as_deref()) {
+        runtime::emit_progress(
+            &app,
+            ProgressEvent {
+                kind: "install".to_string(),
+                game_id: Some(game_id.clone()),
+                version: Some(source.version.clone()),
+                stage: "warning".to_string(),
+                downloaded: 0,
+                total: None,
+                message: Some(format!("Shortcuts could not be created: {err}")),
+            },
+        );
+    }
+
+    runtime::emit_progress(
+        &app,
+        ProgressEvent {
+            kind: "install".to_string(),
+            game_id: Some(game_id),
+            version: Some(source.version),
+            stage: "done".to_string(),
+            downloaded: 0,
+            total: None,
+            message: Some(format!("{} installed", entry.name)),
+        },
+    );
+    Ok(installed)
+}
+
+#[tauri::command]
+pub async fn uninstall_game(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<(), String> {
+    let _guard = state.op_lock.lock().await;
+    let game = games::find_installed(&game_id)?
+        .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
+    shortcuts::remove_shortcuts(&game);
+    let dir = games::game_dir(&game)?;
+    if dir.is_dir() {
+        fs::remove_dir_all(&dir).map_err(|e| {
+            format!("Could not remove the game folder (is the game still running?): {e}")
+        })?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn launch_game(game_id: String) -> Result<(), String> {
+    launcher::launch_installed_game(&game_id)
+}
+
+#[tauri::command]
+pub async fn get_runtime_status() -> Result<RuntimeStatus, String> {
+    let client = util::http_client();
+    Ok(build_status(&client, None).await)
+}
+
+#[tauri::command]
+pub async fn update_runtimes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RuntimeStatus, String> {
+    let _guard = state.op_lock.lock().await;
+    let client = util::http_client();
+    let latest = match runtime::fetch_latest(&client).await {
+        Ok(source) => source,
+        Err(err) => {
+            return Ok(build_status(&client, Some(Err(err))).await);
+        }
+    };
+    let installed = games::installed_games()?;
+    let mut needs_update = Vec::new();
+    for game in &installed {
+        let dir = games::game_dir(game)?;
+        let exe_missing = !launcher::runtime_exe_in(&dir).is_file();
+        if exe_missing || runtime::is_newer(&latest.version, &game.runtime_version) {
+            needs_update.push(game.clone());
+        }
+    }
+    if needs_update.is_empty() {
+        return Ok(build_status(&client, Some(Ok(latest))).await);
+    }
+
+    if let Err(err) = runtime::ensure_cached(Some(&app), &client, &latest, "runtime", None).await {
+        emit_error_progress(&app, "runtime", None, Some(&latest.version), &err);
+        return Err(err);
+    }
+
+    let cached_dir = runtime::cached_version_dir(&latest.version)?;
+    for game in &needs_update {
+        let game_id = game.entry.id.clone();
+        runtime::emit_progress(
+            &app,
+            ProgressEvent {
+                kind: "runtime".to_string(),
+                game_id: Some(game_id.clone()),
+                version: Some(latest.version.clone()),
+                stage: "linking".to_string(),
+                downloaded: 0,
+                total: None,
+                message: Some(format!("Updating {} runtime", game.entry.name)),
+            },
+        );
+        let dir = games::game_dir(game)?;
+        runtime::link_runtime(&cached_dir, &dir)?;
+        let mut updated = game.clone();
+        updated.runtime_version = latest.version.clone();
+        games::save_installed(&updated)?;
+        launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
+    }
+
+    let used: HashSet<String> = games::installed_games()?
+        .into_iter()
+        .map(|g| g.runtime_version)
+        .collect();
+    for version in runtime::cached_versions().unwrap_or_default() {
+        if version != latest.version && !used.contains(&version) {
+            if let Ok(dir) = runtime::cached_version_dir(&version) {
+                let _ = fs::remove_dir_all(dir);
+            }
+        }
+    }
+
+    runtime::emit_progress(
+        &app,
+        ProgressEvent {
+            kind: "runtime".to_string(),
+            game_id: None,
+            version: Some(latest.version.clone()),
+            stage: "done".to_string(),
+            downloaded: 0,
+            total: None,
+            message: Some(format!("Chromium updated to {}", latest.version)),
+        },
+    );
+    Ok(build_status(&client, Some(Ok(latest))).await)
+}
+
+fn validate_version_name(version: &str) -> Result<(), String> {
+    if version.is_empty()
+        || !version
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.')
+    {
+        return Err("Invalid runtime version.".to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_runtime_version(
+    state: State<'_, AppState>,
+    version: String,
+) -> Result<(), String> {
+    validate_version_name(&version)?;
+    let _guard = state.op_lock.lock().await;
+    let in_use: Vec<String> = games::installed_games()?
+        .into_iter()
+        .filter(|g| g.runtime_version == version)
+        .map(|g| g.entry.name)
+        .collect();
+    if !in_use.is_empty() {
+        return Err(format!(
+            "Chromium {version} is still used by: {}. Uninstall those games or update their runtime first.",
+            in_use.join(", ")
+        ));
+    }
+    let dir = runtime::cached_version_dir(&version)?;
+    if dir.is_dir() {
+        fs::remove_dir_all(&dir)
+            .map_err(|e| format!("Could not remove cached runtime: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn clean_runtime_cache(state: State<'_, AppState>) -> Result<u32, String> {
+    let _guard = state.op_lock.lock().await;
+    let used: HashSet<String> = games::installed_games()?
+        .into_iter()
+        .map(|g| g.runtime_version)
+        .collect();
+    let mut removed = 0u32;
+    for version in runtime::cached_versions().unwrap_or_default() {
+        if used.contains(&version) {
+            continue;
+        }
+        if let Ok(dir) = runtime::cached_version_dir(&version) {
+            if fs::remove_dir_all(&dir).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
+}

@@ -1,0 +1,59 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod catalog;
+mod commands;
+mod games;
+mod launcher;
+mod runtime;
+mod shortcuts;
+mod util;
+
+use tokio::sync::Mutex;
+
+pub struct AppState {
+    pub op_lock: Mutex<()>,
+}
+
+fn parse_launch_arg(args: &[String]) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--launch" {
+            return args.get(i + 1).cloned();
+        }
+        if let Some(value) = args[i].strip_prefix("--launch=") {
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(game_id) = parse_launch_arg(&args) {
+        if let Err(err) = launcher::launch_installed_game(&game_id) {
+            util::log_launch_error(&game_id, &err);
+        }
+        return;
+    }
+
+    tauri::Builder::default()
+        .manage(AppState {
+            op_lock: Mutex::new(()),
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::load_catalog,
+            commands::list_installed,
+            commands::install_game,
+            commands::uninstall_game,
+            commands::launch_game,
+            commands::get_runtime_status,
+            commands::update_runtimes,
+            commands::remove_runtime_version,
+            commands::clean_runtime_cache,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running WebGames Store");
+}

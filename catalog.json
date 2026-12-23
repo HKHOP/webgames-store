@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "games": [
+    {
+      "id": "2048",
+      "name": "2048",
+      "description": "Slide and merge numbered tiles to reach the 2048 tile in this deceptively simple puzzle classic.",
+      "url": "https://play2048.co/",
+      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/2048-icon.png",
+      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/2048-preview.png"
+    },
+    {
+      "id": "hexgl",
+      "name": "HexGL",
+      "description": "A futuristic anti-gravity racing game rendered in WebGL. Fly through neon tracks at breakneck speed.",
+      "url": "https://hexgl.bkcore.com/play/",
+      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/hexgl-icon.png",
+      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/hexgl-preview.png"
+    },
+    {
+      "id": "krunker",
+      "name": "Krunker.io",
+      "description": "Fast-paced multiplayer browser FPS with blocky pixel-style graphics, instant respawns, and custom maps.",
+      "url": "https://krunker.io/",
+      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/krunker-icon.png",
+      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/krunker-preview.png"
+    },
+    {
+      "id": "slither",
+      "name": "Slither.io",
+      "description": "Eat glowing orbs, grow the longest snake, and outmaneuver rival players in this multiplayer arena game.",
+      "url": "https://slither.io/",
+      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/slither-icon.png",
+      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/slither-preview.png"
+    },
+    {
+      "id": "a-dark-room",
+      "name": "A Dark Room",
+      "description": "A minimalist text adventure about building a settlement, surviving the wilderness, and keeping the fire alive.",
+      "url": "https://adarkroom.doublespeakgames.com/",
+      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/adarkroom-icon.png",
+      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/adarkroom-preview.png"
+    },
+    {
+      "id": "fluid-simulation",
+      "name": "WebGL Fluid Simulation",
+      "description": "A real-time GPU fluid dynamics toy. Paint with your mouse or touch and watch vivid smoke-like fluid react.",
+      "url": "https://paveldogreat.github.io/WebGL-Fluid-Simulation/",
+      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/fluid-icon.png",
+      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/fluid-preview.png"
+    }
+  ]
+}
