@@ -48,6 +48,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::load_catalog,
+            commands::get_catalog_sources,
+            commands::save_catalog_sources,
             commands::list_installed,
             commands::install_game,
             commands::uninstall_game,

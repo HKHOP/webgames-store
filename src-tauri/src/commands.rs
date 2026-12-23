@@ -1,4 +1,4 @@
-use crate::catalog::{self, CatalogResponse, GameEntry};
+use crate::catalog::{self, Catalog, CatalogResponse, GameEntry};
 use crate::games::{self, InstalledGame};
 use crate::launcher;
 use crate::runtime::{self, RuntimeSource};
@@ -26,7 +26,6 @@ pub struct RuntimeStatus {
     pub offline: bool,
     pub error: Option<String>,
     pub data_dir: String,
-    pub catalog_url: String,
     pub platform: String,
 }
 
@@ -101,7 +100,6 @@ async fn build_status(
         data_dir: util::app_data_dir()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default(),
-        catalog_url: catalog::catalog_url(),
         platform: runtime::platform_key().unwrap_or("unknown").to_string(),
     }
 }
@@ -110,24 +108,64 @@ async fn build_status(
 pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String> {
     let force = force.unwrap_or(false);
     let client = util::http_client();
-    let url = catalog::catalog_url();
-    match catalog::fetch_remote(&client, &url).await {
-        Ok(mut catalog) => {
-            let fetched_at = util::now_unix();
-            catalog.games = catalog::enrich_games(&client, catalog.games, force).await;
-            let _ = catalog::save_cache(&catalog, fetched_at).await;
-            Ok(CatalogResponse {
-                games: catalog.games,
-                url,
-                offline: false,
-                fetched_at,
-            })
-        }
-        Err(err) => match catalog::cached_response(true) {
-            Ok(response) => Ok(response),
-            Err(_) => Err(format!("Could not load the catalog: {err}")),
-        },
+    let sources = catalog::catalog_urls();
+    if sources.is_empty() {
+        return Ok(CatalogResponse {
+            games: Vec::new(),
+            sources,
+            offline: false,
+            fetched_at: util::now_unix(),
+        });
     }
+
+    let mut games = Vec::new();
+    let mut seen = HashSet::new();
+    let mut any_ok = false;
+    let mut last_error = String::new();
+    for url in &sources {
+        match catalog::fetch_remote(&client, url).await {
+            Ok(remote) => {
+                any_ok = true;
+                for game in remote.games {
+                    if seen.insert(game.id.clone()) {
+                        games.push(game);
+                    }
+                }
+            }
+            Err(err) => last_error = format!("{url}: {err}"),
+        }
+    }
+
+    if !any_ok {
+        return match catalog::cached_response(true) {
+            Ok(response) => Ok(response),
+            Err(_) => Err(format!("Could not load the catalog: {last_error}")),
+        };
+    }
+
+    let fetched_at = util::now_unix();
+    let games = catalog::enrich_games(&client, games, force).await;
+    let merged = Catalog {
+        schema_version: 1,
+        games,
+    };
+    let _ = catalog::save_cache(&merged, fetched_at).await;
+    Ok(CatalogResponse {
+        games: merged.games,
+        sources,
+        offline: false,
+        fetched_at,
+    })
+}
+
+#[tauri::command]
+pub fn get_catalog_sources() -> Vec<String> {
+    catalog::catalog_urls()
+}
+
+#[tauri::command]
+pub fn save_catalog_sources(sources: Vec<String>) -> Result<Vec<String>, String> {
+    catalog::save_catalog_urls(&sources)
 }
 
 #[tauri::command]

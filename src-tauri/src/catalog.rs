@@ -8,11 +8,61 @@ use std::time::Duration;
 pub const DEFAULT_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json";
 
-pub fn catalog_url() -> String {
-    std::env::var("WEBGAMES_CATALOG_URL")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_CATALOG_URL.to_string())
+fn valid_source(url: &str) -> bool {
+    let url = url.trim();
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+/// Catalog links configured by the user, or the public catalog by default.
+/// `WEBGAMES_CATALOG_URL` overrides the list (useful for development).
+pub fn catalog_urls() -> Vec<String> {
+    if let Ok(env) = std::env::var("WEBGAMES_CATALOG_URL") {
+        let env = env.trim();
+        if !env.is_empty() {
+            return vec![env.to_string()];
+        }
+    }
+    let Ok(path) = util::catalog_sources_path() else {
+        return vec![DEFAULT_CATALOG_URL.to_string()];
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return vec![DEFAULT_CATALOG_URL.to_string()];
+    };
+    let sources: Vec<String> = match serde_json::from_str(&text) {
+        Ok(sources) => sources,
+        Err(_) => return vec![DEFAULT_CATALOG_URL.to_string()],
+    };
+    sources
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| valid_source(s))
+        .collect()
+}
+
+fn normalize_sources(sources: &[String]) -> Result<Vec<String>, String> {
+    let mut normalized: Vec<String> = Vec::new();
+    for source in sources {
+        let source = source.trim();
+        if source.is_empty() {
+            continue;
+        }
+        if !valid_source(source) {
+            return Err(format!("Catalog link must start with http:// or https://: {source}"));
+        }
+        if !normalized.iter().any(|s| s == source) {
+            normalized.push(source.to_string());
+        }
+    }
+    Ok(normalized)
+}
+
+/// Persist the catalog link list. Returns the normalized list.
+pub fn save_catalog_urls(sources: &[String]) -> Result<Vec<String>, String> {
+    let normalized = normalize_sources(sources)?;
+    let path = util::catalog_sources_path()?;
+    let data = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;
+    std::fs::write(&path, data).map_err(|e| format!("Could not save catalog links: {e}"))?;
+    Ok(normalized)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -46,7 +96,7 @@ fn default_schema_version() -> u32 {
 #[derive(Clone, Debug, Serialize)]
 pub struct CatalogResponse {
     pub games: Vec<GameEntry>,
-    pub url: String,
+    pub sources: Vec<String>,
     pub offline: bool,
     pub fetched_at: u64,
 }
@@ -233,7 +283,7 @@ pub fn cached_response(offline: bool) -> Result<CatalogResponse, String> {
     };
     Ok(CatalogResponse {
         games: cache.catalog.games,
-        url: catalog_url(),
+        sources: catalog_urls(),
         offline,
         fetched_at: cache.fetched_at,
     })
@@ -283,6 +333,25 @@ mod tests {
             preview: "https://example.com/preview.png".to_string(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
+    }
+
+    #[test]
+    fn catalog_sources_are_trimmed_deduplicated_and_validated() {
+        let normalized = normalize_sources(&[
+            " https://example.com/catalog.json ".to_string(),
+            "https://example.com/catalog.json".to_string(),
+            String::new(),
+            "https://other.example/catalog.json".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            normalized,
+            vec![
+                "https://example.com/catalog.json",
+                "https://other.example/catalog.json"
+            ]
+        );
+        assert!(normalize_sources(&["ftp://example.com/catalog.json".to_string()]).is_err());
     }
 
     #[test]

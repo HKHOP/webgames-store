@@ -14,7 +14,8 @@ const icons = {
 const state = {
   catalog: [],
   installed: [],
-  catalogMeta: { url: '', offline: false, fetchedAt: 0 },
+  catalogMeta: { sources: [], offline: false, fetchedAt: 0 },
+  catalogSources: [],
   catalogLoading: false,
   catalogError: null,
   view: 'store',
@@ -190,7 +191,7 @@ function updateStatusChip() {
   if (state.catalogLoading) {
     chip.classList.add('loading');
     text.textContent = 'Loading catalog…';
-    chip.title = state.catalogMeta.url || '';
+    chip.title = state.catalogMeta.sources.join('\n');
     return;
   }
   if (state.catalogError && state.catalog.length === 0) {
@@ -207,7 +208,7 @@ function updateStatusChip() {
   }
   if (state.catalogMeta.fetchedAt) {
     text.textContent = `Catalog updated ${timeAgo(state.catalogMeta.fetchedAt)}`;
-    chip.title = state.catalogMeta.url || '';
+    chip.title = state.catalogMeta.sources.join('\n');
     return;
   }
   text.textContent = 'Catalog ready';
@@ -534,6 +535,23 @@ function renderSettings() {
   const catalogLine = state.catalogMeta.fetchedAt
     ? `Last fetched ${timeAgo(state.catalogMeta.fetchedAt)}${state.catalogMeta.offline ? ' (cached copy)' : ''}`
     : 'Not fetched yet';
+  const catalogSources = state.catalogSources.length
+    ? state.catalogSources
+        .map(
+          (source) => `<div class="runtime-row catalog-row">
+            <div class="runtime-row-info">
+              <div class="runtime-row-title">${esc(hostnameOf(source))}</div>
+              <div class="runtime-row-sub">${esc(source)}</div>
+            </div>
+            <div class="runtime-row-actions">
+              <button class="btn ghost small" data-remove-catalog="${attr(source)}" type="button" title="Remove this catalog link">
+                ${icons.trash}<span>Remove</span>
+              </button>
+            </div>
+          </div>`
+        )
+        .join('')
+    : '<div class="muted">No catalog links yet. Add one below.</div>';
 
   container.innerHTML = `<div class="settings">
     <h2>Settings</h2>
@@ -541,8 +559,11 @@ function renderSettings() {
     <div class="settings-grid">
       <div class="panel">
         <h3>Catalog</h3>
-        <p>The store fetches <code style="display:inline;padding:2px 6px">catalog.json</code> from the public repository, then loads each game link's own preview image, favicon, and description and caches them locally. The favicon is used for the game's window, taskbar, and shortcut icons, while the preview image is shown as cover art. Catalog icon and description fields are only used as fallbacks. Games you install are snapshot into their own folders so the store can update its listing without breaking installs.</p>
-        <code>${esc(st?.catalog_url || state.catalogMeta.url || '')}</code>
+        <div class="runtime-list catalog-list">${catalogSources}</div>
+        <form id="catalog-add-form" class="catalog-add">
+          <input id="catalog-url-input" type="url" placeholder="https://example.com/catalog.json" autocomplete="off" spellcheck="false" />
+          <button class="btn ghost small" type="submit">${icons.install}<span>Add</span></button>
+        </form>
         <div class="row">
           <button id="settings-refresh-btn" class="btn ghost small" type="button" ${state.catalogLoading ? 'disabled' : ''}>
             ${icons.refresh}<span>${state.catalogLoading ? 'Refreshing…' : 'Refresh catalog'}</span>
@@ -579,17 +600,6 @@ function renderSettings() {
       </div>
 
       <div class="panel wide">
-        <h3>Graphics &amp; WebGPU</h3>
-        <p>Every game is launched with WebGPU and GPU rasterization enabled, requesting the discrete GPU on dual-GPU systems.</p>
-        <ul class="check-list">
-          <li>Chromium flags: <code style="display:inline;padding:2px 5px">--enable-unsafe-webgpu</code>, <code style="display:inline;padding:2px 5px">--ignore-gpu-blocklist</code>, <code style="display:inline;padding:2px 5px">--force-high-performance-gpu</code></li>
-          <li>Windows: high-performance GPU preference registered for the store and each game's runtime executable.</li>
-          <li>Linux: NVIDIA PRIME render offload variables on NVIDIA systems, or <code style="display:inline;padding:2px 5px">DRI_PRIME=1</code> for Mesa hybrid graphics.</li>
-          <li>WebGPU uses Chromium's Dawn (Vulkan backend on Linux) while keeping native Wayland rendering.</li>
-        </ul>
-      </div>
-
-      <div class="panel wide">
         <h3>About</h3>
         <p>WebGames Store 0.1.0 · MIT License · Built with Rust and Tauri. Catalog entries are fetched from the repository on GitHub.</p>
       </div>
@@ -598,6 +608,21 @@ function renderSettings() {
 
   const refreshBtn = document.getElementById('settings-refresh-btn');
   if (refreshBtn) refreshBtn.addEventListener('click', () => fetchCatalog(true));
+  const addCatalogForm = document.getElementById('catalog-add-form');
+  if (addCatalogForm) {
+    addCatalogForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = document.getElementById('catalog-url-input');
+      const value = input ? input.value.trim() : '';
+      if (!value) return;
+      saveCatalogSources([...state.catalogSources, value]);
+    });
+  }
+  container.querySelectorAll('[data-remove-catalog]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      saveCatalogSources(state.catalogSources.filter((source) => source !== btn.dataset.removeCatalog));
+    });
+  });
   const checkBtn = document.getElementById('check-runtime-btn');
   if (checkBtn) checkBtn.addEventListener('click', () => runRuntimeUpdate(false));
   const cleanBtn = document.getElementById('clean-runtime-btn');
@@ -676,10 +701,11 @@ async function fetchCatalog(manual = false) {
     const res = await invoke('load_catalog', { force: manual });
     state.catalog = res.games || [];
     state.catalogMeta = {
-      url: res.url || '',
+      sources: res.sources || [],
       offline: Boolean(res.offline),
       fetchedAt: res.fetched_at || 0,
     };
+    state.catalogSources = state.catalogMeta.sources;
     state.catalogError = null;
     if (manual) {
       toast(
@@ -703,6 +729,24 @@ async function fetchCatalog(manual = false) {
     if (manual) render();
     else renderBanner();
   }
+}
+
+async function fetchCatalogSources() {
+  try {
+    state.catalogSources = (await invoke('get_catalog_sources')) || [];
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function saveCatalogSources(next) {
+  try {
+    state.catalogSources = (await invoke('save_catalog_sources', { sources: next })) || [];
+    await fetchCatalog(true);
+  } catch (error) {
+    toast(prettyError(error), 'error', 6000);
+  }
+  render();
 }
 
 async function fetchInstalled() {
@@ -941,6 +985,7 @@ async function init() {
     console.error('Failed to listen for progress events', error);
   }
   render();
+  await fetchCatalogSources();
   await Promise.all([fetchCatalog(false), fetchInstalled()]);
   render();
   runRuntimeUpdate(true);

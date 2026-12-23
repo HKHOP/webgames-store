@@ -45,6 +45,10 @@ pub fn catalog_cache_path() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("catalog-cache.json"))
 }
 
+pub fn catalog_sources_path() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("catalog-sources.json"))
+}
+
 pub fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
