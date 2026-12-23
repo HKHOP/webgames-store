@@ -119,8 +119,12 @@ pub async fn download_icon(
     entry: &GameEntry,
     game_dir: &Path,
 ) -> Result<PathBuf, String> {
+    let icon_url = entry.icon.trim();
+    if icon_url.is_empty() {
+        return Err("No game icon URL is available".to_string());
+    }
     let response = client
-        .get(entry.icon.trim())
+        .get(icon_url)
         .timeout(std::time::Duration::from_secs(25))
         .send()
         .await
@@ -135,8 +139,8 @@ pub async fn download_icon(
     if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
         return Err("Game icon is empty or too large".to_string());
     }
-    let ext = extension_from_url(&entry.icon).unwrap_or_else(|| sniff_extension(&bytes).to_string());
-    let path = game_dir.join(format!("icon.{ext}"));
+    let extension = extension_from_url(icon_url).unwrap_or_else(|| sniff_extension(&bytes).to_string());
+    let path = game_dir.join(format!("icon.{extension}"));
     tokio::fs::write(&path, &bytes)
         .await
         .map_err(|e| format!("Could not save game icon: {e}"))?;

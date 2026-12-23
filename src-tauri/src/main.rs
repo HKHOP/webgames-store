@@ -4,6 +4,7 @@ mod catalog;
 mod commands;
 mod games;
 mod launcher;
+mod linkmeta;
 mod runtime;
 mod shortcuts;
 mod util;

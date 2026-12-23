@@ -107,12 +107,14 @@ async fn build_status(
 }
 
 #[tauri::command]
-pub async fn load_catalog() -> Result<CatalogResponse, String> {
+pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String> {
+    let force = force.unwrap_or(false);
     let client = util::http_client();
     let url = catalog::catalog_url();
     match catalog::fetch_remote(&client, &url).await {
-        Ok(catalog) => {
+        Ok(mut catalog) => {
             let fetched_at = util::now_unix();
+            catalog.games = catalog::enrich_games(&client, catalog.games, force).await;
             let _ = catalog::save_cache(&catalog, fetched_at).await;
             Ok(CatalogResponse {
                 games: catalog.games,

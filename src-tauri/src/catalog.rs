@@ -1,4 +1,6 @@
+use crate::linkmeta::{self, CachedLink};
 use crate::util;
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
@@ -20,7 +22,9 @@ pub struct GameEntry {
     #[serde(default)]
     pub description: String,
     pub url: String,
+    #[serde(default)]
     pub icon: String,
+    #[serde(default)]
     pub preview: String,
 }
 
@@ -65,20 +69,100 @@ fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
         if !(game.url.starts_with("https://") || game.url.starts_with("http://")) {
             return Err(format!("Game '{}' has an invalid url", game.id));
         }
-        if !(game.icon.starts_with("https://") || game.icon.starts_with("http://")) {
+        let icon = game.icon.trim();
+        if !icon.is_empty() && !(icon.starts_with("https://") || icon.starts_with("http://")) {
             return Err(format!("Game '{}' has an invalid icon URL", game.id));
         }
-        if !(game.preview.starts_with("https://") || game.preview.starts_with("http://")) {
+        let preview = game.preview.trim();
+        if !preview.is_empty() && !(preview.starts_with("https://") || preview.starts_with("http://"))
+        {
             return Err(format!("Game '{}' has an invalid preview URL", game.id));
-        }
-        if game.icon.trim().is_empty() || game.preview.trim().is_empty() {
-            return Err(format!(
-                "Game '{}' must provide both icon and preview URLs",
-                game.id
-            ));
         }
     }
     Ok(())
+}
+
+/// Fill in missing artwork and descriptions from each game page's link preview
+/// (Open Graph / Twitter Card tags), always preferring freshly fetched preview
+/// metadata over the fallback values in the catalog.
+pub async fn enrich_games(
+    client: &reqwest::Client,
+    mut games: Vec<GameEntry>,
+    force_refresh: bool,
+) -> Vec<GameEntry> {
+    let now = util::now_unix();
+    let mut cache = linkmeta::load_cache();
+
+    let mut pending: Vec<(usize, String)> = Vec::new();
+    for (index, game) in games.iter().enumerate() {
+        let fresh = cache
+            .get(&game.url)
+            .map(|entry| !force_refresh && linkmeta::is_fresh(entry, now))
+            .unwrap_or(false);
+        if !fresh {
+            pending.push((index, game.url.clone()));
+        }
+    }
+
+    if !pending.is_empty() {
+        let results: Vec<(String, Result<linkmeta::LinkMetadata, String>)> = stream::iter(pending)
+            .map(|(_index, url)| {
+                let client = client.clone();
+                async move {
+                    let result = linkmeta::fetch(&client, &url).await;
+                    (url, result)
+                }
+            })
+            .buffer_unordered(6)
+            .collect()
+            .await;
+
+        for (url, result) in results {
+            if let Ok(meta) = result {
+                if meta.is_empty() && !cache.contains_key(&url) {
+                    continue;
+                }
+                let previous = cache.get(&url).cloned();
+                let keep = |new: String, old: Option<String>| -> String {
+                    if new.trim().is_empty() {
+                        old.unwrap_or_default()
+                    } else {
+                        new
+                    }
+                };
+                let entry = CachedLink {
+                    fetched_at: now,
+                    title: keep(meta.title, previous.as_ref().map(|p| p.title.clone())),
+                    description: keep(
+                        meta.description,
+                        previous.as_ref().map(|p| p.description.clone()),
+                    ),
+                    image: keep(meta.image, previous.as_ref().map(|p| p.image.clone())),
+                };
+                cache.insert(url, entry);
+            }
+        }
+        let _ = linkmeta::save_cache(&cache);
+    }
+
+    for game in &mut games {
+        let Some(cached) = cache.get(&game.url) else {
+            continue;
+        };
+        let meta = cached.metadata();
+        let fetched_image = meta.image.trim();
+        if !fetched_image.is_empty() {
+            game.preview = fetched_image.to_string();
+            if game.icon.trim().is_empty() {
+                game.icon = fetched_image.to_string();
+            }
+        }
+        let fetched_description = meta.description.trim();
+        if !fetched_description.is_empty() {
+            game.description = fetched_description.to_string();
+        }
+    }
+    games
 }
 
 pub async fn fetch_remote(client: &reqwest::Client, url: &str) -> Result<Catalog, String> {
@@ -147,4 +231,58 @@ pub fn find_cached_game(id: &str) -> Result<Option<GameEntry>, String> {
         return Ok(None);
     };
     Ok(cache.catalog.games.into_iter().find(|g| g.id == id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn catalog_with(entry: GameEntry) -> Catalog {
+        Catalog {
+            schema_version: 1,
+            games: vec![entry],
+        }
+    }
+
+    #[test]
+    fn validation_allows_games_without_catalog_artwork_or_description() {
+        let entry = GameEntry {
+            id: "demo".to_string(),
+            name: "Demo".to_string(),
+            description: String::new(),
+            url: "https://example.com/play".to_string(),
+            icon: String::new(),
+            preview: String::new(),
+        };
+        assert!(validate_catalog(&catalog_with(entry)).is_ok());
+    }
+
+    #[test]
+    fn validation_accepts_optional_fallback_urls() {
+        let entry = GameEntry {
+            id: "demo".to_string(),
+            name: "Demo".to_string(),
+            description: "Fallback description".to_string(),
+            url: "https://example.com/play".to_string(),
+            icon: "https://example.com/icon.png".to_string(),
+            preview: "https://example.com/preview.png".to_string(),
+        };
+        assert!(validate_catalog(&catalog_with(entry)).is_ok());
+    }
+
+    #[test]
+    fn validation_rejects_invalid_optional_urls() {
+        let mut entry = GameEntry {
+            id: "demo".to_string(),
+            name: "Demo".to_string(),
+            description: String::new(),
+            url: "https://example.com/play".to_string(),
+            icon: "not-a-url".to_string(),
+            preview: String::new(),
+        };
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
+        entry.icon = String::new();
+        entry.preview = "ftp://example.com/preview.png".to_string();
+        assert!(validate_catalog(&catalog_with(entry)).is_err());
+    }
 }

@@ -2,12 +2,13 @@
 
 A cross-platform (Windows + Linux) desktop store for web-based games, built with **Rust**, **Tauri v2**, and plain HTML/CSS/JS.
 
-Games are listed in [`catalog.json`](catalog.json) in this public repository. The app fetches the catalog automatically on startup (with an offline cache), so updating the JSON updates the store listings for everyone.
+Games are listed in [`catalog.json`](catalog.json) in this public repository. The app fetches the catalog automatically on startup (with an offline cache), then loads each game link's own preview metadata (the Open Graph / Twitter Card image and description that chat apps like Discord and WhatsApp show for a shared link). Cover art and descriptions therefore come straight from the game page; updating the JSON updates the store listings for everyone.
 
 ## Features
 
 - **Auto-updating catalog** fetched from `https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json`
-- **Game store pages** with catalog-provided name, icon, description, and preview screenshot
+- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image and description (Open Graph, Twitter Card, `meta description`, `image_src`), cached locally for 7 days. Fetched metadata is preferred; catalog `icon`, `preview`, and `description` values are only fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too.
+- **Game store pages** with name, fetched preview cover art, icon (catalog icon or preview image), and description
 - **Per-game installs** under the user's app data folder (never system-wide):
   - Windows: `%LOCALAPPDATA%\WebGamesStore\games\<Game Name>\`
   - Linux: `~/.local/share/webgames-store/games/<Game Name>/`
@@ -27,7 +28,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 
 ## Catalog format
 
-Edit `catalog.json` in the repository root. Every field is provided by the catalog (nothing is scraped):
+Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, and the game's `url`; cover art and description are loaded from that URL's own link preview at runtime and cached locally in `link-preview-cache.json`. Optional `icon`, `preview`, and `description` fields act as fallbacks when a page does not expose preview metadata:
 
 ```json
 {
@@ -36,10 +37,7 @@ Edit `catalog.json` in the repository root. Every field is provided by the catal
     {
       "id": "2048",
       "name": "2048",
-      "description": "Slide and merge numbered tiles to reach the 2048 tile.",
-      "url": "https://play2048.co/",
-      "icon": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/2048-icon.png",
-      "preview": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog/images/2048-preview.png"
+      "url": "https://play2048.co/"
     }
   ]
 }
@@ -49,12 +47,10 @@ Edit `catalog.json` in the repository root. Every field is provided by the catal
 | --- | --- | --- |
 | `id` | yes | Unique slug, used by `--launch` and shortcuts |
 | `name` | yes | Display name; also used for the game folder name (sanitized) |
-| `description` | no | Shown on cards and the game page |
-| `url` | yes | `http(s)` URL of the web game |
-| `icon` | yes | `http(s)` URL of the game's icon |
-| `preview` | yes | `http(s)` URL of the preview screenshot |
-
-Sample catalog images live in [`catalog/images/`](catalog/images/).
+| `url` | yes | `http(s)` URL of the web game; its link preview supplies cover art and description |
+| `description` | no | Fallback description used only if the game page has none |
+| `icon` | no | Fallback `http(s)` icon URL; defaults to the fetched preview image |
+| `preview` | no | Fallback `http(s)` cover image URL; normally supplied by the game page's link preview |
 
 ## Development
 

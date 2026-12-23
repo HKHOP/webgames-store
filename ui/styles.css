@@ -541,7 +541,31 @@ button {
   background: #0b0a14;
 }
 
+.media-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(120% 120% at 20% 0%, rgba(139, 92, 246, 0.45), transparent 55%),
+    radial-gradient(100% 100% at 90% 100%, rgba(56, 189, 248, 0.28), transparent 55%),
+    linear-gradient(135deg, #17122c, #0b0a14);
+  color: rgba(255, 255, 255, 0.24);
+  font-size: 64px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  user-select: none;
+}
+
+.media-fallback.large {
+  font-size: 150px;
+}
+
 .card-media img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -557,15 +581,17 @@ button {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 2;
   background: linear-gradient(to top, rgba(10, 8, 20, 0.65), transparent 45%);
   opacity: 0.7;
+  pointer-events: none;
 }
 
 .installed-badge {
   position: absolute;
   top: 10px;
   right: 10px;
-  z-index: 2;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -592,7 +618,7 @@ button {
   position: absolute;
   left: 12px;
   bottom: 10px;
-  z-index: 2;
+  z-index: 3;
   padding: 4px 9px;
   border-radius: 8px;
   background: rgba(10, 8, 20, 0.62);
@@ -619,14 +645,37 @@ button {
 }
 
 .card-icon {
+  position: relative;
   width: 50px;
   height: 50px;
   border-radius: 13px;
-  object-fit: cover;
+  overflow: hidden;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  background: var(--panel-solid);
+  background:
+    linear-gradient(135deg, rgba(139, 92, 246, 0.42), rgba(20, 17, 38, 0.96));
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.icon-letter {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.82);
+  user-select: none;
+}
+
+.icon-img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 .card-text {
@@ -675,6 +724,8 @@ button {
 }
 
 .detail-hero img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -685,6 +736,7 @@ button {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 2;
   background: linear-gradient(to top, rgba(7, 6, 14, 0.78), transparent 45%);
   pointer-events: none;
 }
@@ -700,14 +752,23 @@ button {
 }
 
 .detail-icon {
+  position: relative;
   width: 112px;
   height: 112px;
   border-radius: 26px;
-  object-fit: cover;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 4px solid #12101f;
-  background: #12101f;
+  background:
+    linear-gradient(135deg, rgba(139, 92, 246, 0.46), #1a1730);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.55);
   flex-shrink: 0;
+}
+
+.detail-icon .icon-letter {
+  font-size: 44px;
 }
 
 .detail-title {

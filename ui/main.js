@@ -253,15 +253,38 @@ function renderBanner() {
   bar.style.width = indeterminate ? '' : `${pct}%`;
 }
 
+function hasText(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function initialOf(name) {
+  const chars = Array.from(String(name || '').trim());
+  const first = chars.find((c) => /[\p{L}\p{N}]/u.test(c)) || '?';
+  return first.toUpperCase();
+}
+
+function iconBoxHtml(game, className, lazy = false) {
+  const img = hasText(game.icon)
+    ? `<img class="icon-img" src="${attr(game.icon)}" alt="" ${
+        lazy ? 'loading="lazy" decoding="async"' : ''
+      } />`
+    : '';
+  return `<div class="${className}" aria-hidden="true"><span class="icon-letter">${esc(initialOf(game.name))}</span>${img}</div>`;
+}
+
 function cardHtml(game, installed) {
+  const preview = hasText(game.preview)
+    ? `<img src="${attr(game.preview)}" alt="${attr(game.name)} preview" loading="lazy" decoding="async" />`
+    : '';
   return `<article class="game-card" data-id="${attr(game.id)}" tabindex="0" role="button" aria-label="Open ${attr(game.name)}">
     <div class="card-media">
-      <img src="${attr(game.preview)}" alt="${attr(game.name)} preview" loading="lazy" decoding="async" />
+      <div class="media-fallback" aria-hidden="true"><span>${esc(initialOf(game.name))}</span></div>
+      ${preview}
       ${installed ? '<span class="installed-badge">Installed</span>' : ''}
       <span class="card-play-hint">${installed ? 'Installed · View page' : 'View game'}</span>
     </div>
     <div class="card-body">
-      <img class="card-icon" src="${attr(game.icon)}" alt="" loading="lazy" decoding="async" />
+      ${iconBoxHtml(game, 'card-icon', true)}
       <div class="card-text">
         <h3>${esc(game.name)}</h3>
         <p>${esc(game.description || 'No description provided.')}</p>
@@ -376,13 +399,17 @@ function renderDetail() {
       ? `Will install ${state.runtimeStatus.latest_version}`
       : 'Latest stable on install';
   const installedDate = installed ? formatDate(installed.installed_at) : '';
+  const detailPreview = hasText(game.preview)
+    ? `<img src="${attr(game.preview)}" alt="${attr(game.name)} preview" />`
+    : '';
 
   container.innerHTML = `<div class="detail">
     <div class="detail-hero">
-      <img src="${attr(game.preview)}" alt="${attr(game.name)} preview" />
+      <div class="media-fallback large" aria-hidden="true"><span>${esc(initialOf(game.name))}</span></div>
+      ${detailPreview}
     </div>
     <div class="detail-overview">
-      <img class="detail-icon" src="${attr(game.icon)}" alt="" />
+      ${iconBoxHtml(game, 'detail-icon')}
       <div class="detail-title">
         <h1>${esc(game.name)}</h1>
         <div class="detail-badges">${badges.join('')}</div>
@@ -513,7 +540,7 @@ function renderSettings() {
     <div class="settings-grid">
       <div class="panel">
         <h3>Catalog</h3>
-        <p>The store fetches <code style="display:inline;padding:2px 6px">catalog.json</code> from the public repository. Games you install are snapshot into their own folders so the store can update its listing without breaking installs.</p>
+        <p>The store fetches <code style="display:inline;padding:2px 6px">catalog.json</code> from the public repository, then loads each game link's own preview image and description (the same title, image, and summary chat apps show for a shared link) and caches them locally. Catalog image and description fields are only used as fallbacks. Games you install are snapshot into their own folders so the store can update its listing without breaking installs.</p>
         <code>${esc(st?.catalog_url || state.catalogMeta.url || '')}</code>
         <div class="row">
           <button id="settings-refresh-btn" class="btn ghost small" type="button" ${state.catalogLoading ? 'disabled' : ''}>
@@ -645,7 +672,7 @@ async function fetchCatalog(manual = false) {
   updateStatusChip();
   if (manual && state.view === 'settings') renderSettings();
   try {
-    const res = await invoke('load_catalog');
+    const res = await invoke('load_catalog', { force: manual });
     state.catalog = res.games || [];
     state.catalogMeta = {
       url: res.url || '',
