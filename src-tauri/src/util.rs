@@ -87,6 +87,7 @@ pub fn sanitize_filename(input: &str) -> String {
 /// runs with its own `--user-data-dir` and the default profile folder, the id is
 /// deterministic. Naming our game shortcut `<id>.desktop` lets KDE associate
 /// the window with the game's favicon.
+#[cfg(target_os = "linux")]
 pub fn wayland_app_id(url: &str) -> String {
     let parsed = reqwest::Url::parse(url).ok();
     let (host, path) = match parsed {
@@ -102,6 +103,7 @@ pub fn wayland_app_id(url: &str) -> String {
 
 /// Mirrors Chromium's filename sanitizing for web app desktop entries:
 /// characters illegal in a filename become `_`, and spaces become `_`.
+#[cfg(target_os = "linux")]
 fn sanitize_chrome_app_name(input: &str) -> String {
     input
         .chars()
@@ -175,6 +177,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn wayland_app_id_matches_chromes_web_app_desktop_name() {
         assert_eq!(
             wayland_app_id("https://play2048.co/"),

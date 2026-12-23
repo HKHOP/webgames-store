@@ -8,7 +8,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 
 - **Auto-updating catalog** fetched from `https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json`
 - **Multiple catalog sources**: add or remove catalog links in Settings; games from every link are merged (duplicate ids keep the first entry)
-- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. The PWA/manifest icon is preferred, then the page favicon, then a catalog `icon`. Catalog `preview` and `description` values are fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too.
+- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. A catalog `icon` is a manual override and always wins; otherwise the PWA/manifest icon is preferred, then the page favicon. Catalog `preview` and `description` values are fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too. Non-square icon images are center-cropped to a square so launcher and taskbar icons look right.
 - **Game store pages** with name, fetched preview cover art, PWA/favicon icon, and description
 - **Per-game installs** under the user's app data folder (never system-wide):
   - Windows: `%LOCALAPPDATA%\WebGamesStore\games\<Game Name>\`
@@ -71,7 +71,7 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `name` | yes | Display name; also used for the game folder name (sanitized) |
 | `url` | yes | `http(s)` URL of the web game; its page supplies cover art, app icon, and description |
 | `description` | no | Fallback description used only if the game page has none |
-| `icon` | no | Fallback `http(s)` icon URL used when the page has no PWA icon or favicon |
+| `icon` | no | Manual `http(s)` icon override, always used when set. Otherwise the page's PWA icon or favicon is used |
 | `preview` | no | Fallback `http(s)` cover image URL; normally supplied by the game page's link preview |
 
 ## Development

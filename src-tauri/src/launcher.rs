@@ -1,5 +1,6 @@
 use crate::games;
 use crate::runtime;
+#[cfg(target_os = "linux")]
 use crate::shortcuts;
 use crate::util;
 use std::path::{Path, PathBuf};

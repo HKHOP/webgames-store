@@ -201,8 +201,6 @@ pub async fn enrich_games(
                     ),
                     image: keep(meta.image, previous.as_ref().map(|p| p.image.clone())),
                     favicon: keep(meta.favicon, previous.as_ref().map(|p| p.favicon.clone())),
-                    favicon_explicit: meta.favicon_explicit
-                        || previous.as_ref().map(|p| p.favicon_explicit).unwrap_or(false),
                     pwa_icon: keep(meta.pwa_icon, previous.as_ref().map(|p| p.pwa_icon.clone())),
                     manifest_checked: true,
                 };
@@ -221,20 +219,16 @@ pub async fn enrich_games(
         if !fetched_image.is_empty() {
             game.preview = fetched_image.to_string();
         }
-        // Prefer the PWA/manifest icon, then an icon the page explicitly
-        // declared, then a curated catalog icon, and finally the conventional
-        // `/favicon.ico` fallback (usually the whole site's icon, not the
-        // game's). Catalog artwork is often wide cover art, so it is never
-        // preferred over a real favicon.
+        // A catalog icon is a manual override and always wins. Otherwise
+        // prefer the PWA/manifest icon, then the page favicon (which falls
+        // back to the site's conventional `/favicon.ico`).
         let pwa_icon = meta.pwa_icon.trim();
         let favicon = meta.favicon.trim();
         let catalog_icon = game.icon.trim();
-        let chosen_icon = if !pwa_icon.is_empty() {
-            pwa_icon
-        } else if meta.favicon_explicit && !favicon.is_empty() {
-            favicon
-        } else if !catalog_icon.is_empty() {
+        let chosen_icon = if !catalog_icon.is_empty() {
             catalog_icon
+        } else if !pwa_icon.is_empty() {
+            pwa_icon
         } else {
             favicon
         };

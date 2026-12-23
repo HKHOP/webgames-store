@@ -114,6 +114,27 @@ pub fn find_saved_icon(game_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Center-crop a non-square image into a square PNG. Launcher icons are shown
+/// square, and wide cover art otherwise appears tiny or stretched.
+fn square_icon(bytes: &[u8], extension: &str) -> Option<(Vec<u8>, &'static str)> {
+    if !matches!(extension, "png" | "jpg" | "jpeg" | "webp") {
+        return None;
+    }
+    use image::GenericImageView;
+    let image = image::load_from_memory(bytes).ok()?;
+    let (width, height) = image.dimensions();
+    if width == 0 || height == 0 || width == height {
+        return None;
+    }
+    let size = width.min(height);
+    let cropped = image.crop_imm((width - size) / 2, (height - size) / 2, size, size);
+    let mut png = Vec::new();
+    cropped
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    Some((png, "png"))
+}
+
 pub async fn download_icon(
     client: &reqwest::Client,
     entry: &GameEntry,
@@ -143,8 +164,13 @@ pub async fn download_icon(
     if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
         return Err("Game icon is empty or too large".to_string());
     }
-    let extension =
+    let mut extension =
         extension_from_url(icon_url).unwrap_or_else(|| sniff_extension(&bytes).to_string());
+    let mut bytes = bytes.to_vec();
+    if let Some((squared, squared_extension)) = square_icon(&bytes, &extension) {
+        bytes = squared;
+        extension = squared_extension.to_string();
+    }
     // Replace any older icon so the shortcut never points at stale artwork.
     if let Ok(entries) = fs::read_dir(game_dir) {
         for entry in entries.flatten() {
@@ -170,14 +196,21 @@ pub async fn download_icon(
 /// point at ICO/EXE/DLL resources, and ICO files may embed PNG data directly.
 #[cfg(target_os = "windows")]
 fn write_png_as_ico(png_path: &Path, png: &[u8]) -> Option<PathBuf> {
-    if !png.starts_with(&[0x89, b'P', b'N', b'G']) || png.len() < 24 {
-        return None;
-    }
-    let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
-    let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
-    if width == 0 || height == 0 || width > 256 || height > 256 {
-        return None;
-    }
+    use image::GenericImageView;
+    let image = image::load_from_memory(png).ok()?;
+    let (mut width, mut height) = image.dimensions();
+    let png = if width > 256 || height > 256 {
+        let resized = image.resize(256, 256, image::imageops::FilterType::Lanczos3);
+        width = resized.width();
+        height = resized.height();
+        let mut out = Vec::new();
+        resized
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .ok()?;
+        out
+    } else {
+        png.to_vec()
+    };
     let size = u32::try_from(png.len()).ok()?;
     let mut ico = Vec::with_capacity(22 + png.len());
     ico.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
@@ -186,8 +219,46 @@ fn write_png_as_ico(png_path: &Path, png: &[u8]) -> Option<PathBuf> {
     ico.extend_from_slice(&[0, 0, 1, 0, 32, 0]);
     ico.extend_from_slice(&size.to_le_bytes());
     ico.extend_from_slice(&22u32.to_le_bytes());
-    ico.extend_from_slice(png);
+    ico.extend_from_slice(&png);
     let path = png_path.with_extension("ico");
     fs::write(&path, ico).ok()?;
     Some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squares_non_square_icons_but_keeps_square_ones() {
+        let wide = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            8,
+            4,
+            image::Rgba([10, 20, 30, 255]),
+        ));
+        let mut png = Vec::new();
+        wide.write_to(
+            &mut std::io::Cursor::new(&mut png),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+        let (squared, extension) = square_icon(&png, "png").unwrap();
+        assert_eq!(extension, "png");
+        let squared = image::load_from_memory(&squared).unwrap();
+        assert_eq!((squared.width(), squared.height()), (4, 4));
+
+        let square = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            4,
+            4,
+            image::Rgba([1, 2, 3, 255]),
+        ));
+        let mut png = Vec::new();
+        square
+            .write_to(
+                &mut std::io::Cursor::new(&mut png),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        assert!(square_icon(&png, "png").is_none());
+    }
 }
