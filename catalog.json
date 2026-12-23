@@ -365,7 +365,8 @@
       "name": "Rocket League",
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/rocketleague/index.html",
-      "preview": "https://wasm.rip/img/rocketleague.jpg"
+      "preview": "https://wasm.rip/img/rocketleague.jpg",
+      "icon": "https://cdn.jsdelivr.net/gh/squidward5/rl-webport@favicon-v1/favicon.ico"
     }
   ]
 }

@@ -17,6 +17,9 @@ pub struct LinkMetadata {
     pub description: String,
     pub image: String,
     pub favicon: String,
+    /// True when the page declared an icon; false when `favicon` is only the
+    /// conventional `/favicon.ico` fallback.
+    pub favicon_explicit: bool,
     pub manifest: String,
     pub pwa_icon: String,
 }
@@ -44,6 +47,8 @@ pub struct CachedLink {
     #[serde(default)]
     pub favicon: String,
     #[serde(default)]
+    pub favicon_explicit: bool,
+    #[serde(default)]
     pub pwa_icon: String,
     /// Whether this entry was fetched by a version that looks for a web app
     /// manifest icon. Older cache entries are refetched once.
@@ -58,6 +63,7 @@ impl CachedLink {
             description: self.description.clone(),
             image: self.image.clone(),
             favicon: self.favicon.clone(),
+            favicon_explicit: self.favicon_explicit,
             manifest: String::new(),
             pwa_icon: self.pwa_icon.clone(),
         }
@@ -490,6 +496,7 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
     let mut twitter_title = String::new();
     let mut title_tag = String::new();
     let mut icon_candidates: Vec<(i32, String)> = Vec::new();
+    let mut favicon_explicit = false;
     let mut manifest = String::new();
 
     let mut pos = 0;
@@ -598,6 +605,7 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
                 if !resolved.is_empty() {
                     let score = icon_score(&attrs, is_apple_icon);
                     icon_candidates.push((score, resolved));
+                    favicon_explicit = true;
                 }
             }
         }
@@ -656,6 +664,7 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
         description,
         image,
         favicon,
+        favicon_explicit,
         manifest,
         pwa_icon: String::new(),
     }
@@ -751,6 +760,7 @@ mod tests {
         "#;
         let meta = parse_metadata(html, "https://games.example.com/play/");
         assert_eq!(meta.favicon, "https://games.example.com/icons/192.png");
+        assert!(meta.favicon_explicit);
     }
 
     #[test]
@@ -792,6 +802,7 @@ mod tests {
             "https://game.example.org/sub/page",
         );
         assert_eq!(meta.favicon, "https://game.example.org/favicon.ico");
+        assert!(!meta.favicon_explicit);
     }
 
     #[test]
