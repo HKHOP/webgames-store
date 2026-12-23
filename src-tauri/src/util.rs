@@ -76,6 +76,44 @@ pub fn sanitize_filename(input: &str) -> String {
     s
 }
 
+/// The desktop entry id (and Wayland app id) Chrome gives a `--app=` window.
+///
+/// Chrome builds the app name from the URL host and path, then the desktop
+/// filename as `chrome-<app name>-<profile folder>.desktop`. Because each game
+/// runs with its own `--user-data-dir` and the default profile folder, the id is
+/// deterministic. Naming our game shortcut `<id>.desktop` lets KDE associate
+/// the window with the game's favicon.
+pub fn wayland_app_id(url: &str) -> String {
+    let parsed = reqwest::Url::parse(url).ok();
+    let (host, path) = match parsed {
+        Some(parsed) => (
+            parsed.host_str().unwrap_or_default().to_string(),
+            parsed.path().to_string(),
+        ),
+        None => (url.to_string(), String::new()),
+    };
+    let app_name = format!("{host}_{path}");
+    format!("chrome-{}-Default", sanitize_chrome_app_name(&app_name))
+}
+
+/// Mirrors Chromium's filename sanitizing for web app desktop entries:
+/// characters illegal in a filename become `_`, and spaces become `_`.
+fn sanitize_chrome_app_name(input: &str) -> String {
+    input
+        .chars()
+        .map(|c| {
+            if c == ' '
+                || c.is_control()
+                || matches!(c, '*' | '/' | ':' | '<' | '>' | '?' | '\\' | '|' | '"')
+            {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 pub fn dir_size(path: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(path) else {
         return 0;
@@ -126,4 +164,21 @@ pub fn http_client() -> reqwest::Client {
         .user_agent("WebGamesStore/0.1")
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wayland_app_id_matches_chromes_web_app_desktop_name() {
+        assert_eq!(
+            wayland_app_id("https://play2048.co/"),
+            "chrome-play2048.co__-Default"
+        );
+        assert_eq!(
+            wayland_app_id("https://hexgl.bkcore.com/play/"),
+            "chrome-hexgl.bkcore.com__play_-Default"
+        );
+    }
 }

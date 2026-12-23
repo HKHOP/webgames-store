@@ -1,5 +1,6 @@
 use crate::games;
 use crate::runtime;
+use crate::shortcuts;
 use crate::util;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -81,12 +82,27 @@ pub fn launch_installed_game(id: &str) -> Result<(), String> {
 
     apply_gpu_preferences(Some(&exe));
 
+    #[cfg(target_os = "linux")]
+    {
+        // Keep desktop entries in sync with the current app id even for games
+        // installed by an older version, so the window gets its game icon.
+        let icon = games::find_saved_icon(&dir);
+        if let Err(err) = shortcuts::create_shortcuts(&game, icon.as_deref()) {
+            util::log_launch_error(id, &format!("Could not refresh shortcuts: {err}"));
+        }
+    }
+
     let mut cmd = Command::new(&exe);
     cmd.arg(format!("--app={}", game.entry.url));
     cmd.arg(format!("--user-data-dir={}", profile.to_string_lossy()));
     cmd.arg("--no-first-run");
     cmd.arg("--no-default-browser-check");
     cmd.arg("--disable-features=Translate,MediaRouter,OptimizationHints");
+    // Chrome for Testing shows a "only for automated testing" infobar, and the
+    // WebGPU flag below triggers the unsupported-flags warning. `test-type=gpu`
+    // is the condition Chrome's startup infobar code checks to skip both (any
+    // test type skips the flags warning; the Chrome for Testing bar needs gpu).
+    cmd.arg("--test-type=gpu");
     cmd.arg("--enable-unsafe-webgpu");
     cmd.arg("--ignore-gpu-blocklist");
     cmd.arg("--enable-gpu-rasterization");
@@ -99,7 +115,10 @@ pub fn launch_installed_game(id: &str) -> Result<(), String> {
         // to the native Wayland platform, and its Wayland surface factory is
         // not compatible with Vulkan, which renders the game window black.
         // WebGPU still reaches Vulkan through Dawn without that feature flag.
-        cmd.arg("--class=WebGamesStore");
+        // The class matches the game's desktop entry id so X11 window managers
+        // group it correctly. Wayland uses Chrome's own app id instead (see
+        // `util::wayland_app_id`), which the desktop entry also matches.
+        cmd.arg(format!("--class={}", util::wayland_app_id(&game.entry.url)));
         apply_linux_gpu_env(&mut cmd);
     }
     cmd.current_dir(&dir);

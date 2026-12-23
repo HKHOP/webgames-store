@@ -16,11 +16,15 @@ pub struct LinkMetadata {
     pub title: String,
     pub description: String,
     pub image: String,
+    pub favicon: String,
 }
 
 impl LinkMetadata {
     pub fn is_empty(&self) -> bool {
-        self.title.is_empty() && self.description.is_empty() && self.image.is_empty()
+        self.title.is_empty()
+            && self.description.is_empty()
+            && self.image.is_empty()
+            && self.favicon.is_empty()
     }
 }
 
@@ -34,6 +38,13 @@ pub struct CachedLink {
     pub description: String,
     #[serde(default)]
     pub image: String,
+    #[serde(default)]
+    pub favicon: String,
+    /// Whether this entry was fetched by a version that looks for favicons.
+    /// Entries from older caches are refetched once instead of keeping the
+    /// link-preview image as the game icon for a week.
+    #[serde(default)]
+    pub favicon_checked: bool,
 }
 
 impl CachedLink {
@@ -42,6 +53,7 @@ impl CachedLink {
             title: self.title.clone(),
             description: self.description.clone(),
             image: self.image.clone(),
+            favicon: self.favicon.clone(),
         }
     }
 }
@@ -228,10 +240,7 @@ fn parse_attrs(input: &str) -> HashMap<String, String> {
                 }
             } else {
                 let value_start = i;
-                while i < bytes.len()
-                    && !bytes[i].is_ascii_whitespace()
-                    && bytes[i] != b'>'
-                {
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
                     i += 1;
                 }
                 value = decode_entities(&input[value_start..i]);
@@ -255,7 +264,10 @@ fn decode_entities(input: &str) -> String {
             return out;
         };
         let entity = &rest[1..end];
-        let decoded = if let Some(hex) = entity.strip_prefix("#x").or_else(|| entity.strip_prefix("#X")) {
+        let decoded = if let Some(hex) = entity
+            .strip_prefix("#x")
+            .or_else(|| entity.strip_prefix("#X"))
+        {
             u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
         } else if let Some(dec) = entity.strip_prefix('#') {
             dec.parse::<u32>().ok().and_then(char::from_u32)
@@ -318,6 +330,38 @@ fn resolve_url(base: &str, raw: &str) -> String {
     }
 }
 
+/// Rank a page's icon links. Raster icons beat SVG (Windows shortcuts need an
+/// ICO), larger declared sizes beat smaller, and a plain `rel=icon` beats an
+/// Apple touch icon of the same size.
+fn icon_score(attrs: &HashMap<String, String>, is_apple_icon: bool) -> i32 {
+    let kind = attrs
+        .get("type")
+        .map(|v| v.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mut score = if is_apple_icon { 0 } else { 200 };
+    if kind.contains("svg") {
+        score -= 150;
+    } else if kind.contains("png") {
+        score += 40;
+    } else if kind.contains("icon") {
+        score += 10;
+    }
+    if let Some(sizes) = attrs.get("sizes") {
+        for token in sizes.split_whitespace() {
+            if token.eq_ignore_ascii_case("any") {
+                continue;
+            }
+            let width = token
+                .split(['x', 'X'])
+                .next()
+                .and_then(|w| w.parse::<i32>().ok())
+                .unwrap_or(0);
+            score += width.min(256);
+        }
+    }
+    score
+}
+
 /// Parse link preview metadata out of an HTML document.
 pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
     let lower = html.to_ascii_lowercase();
@@ -333,6 +377,7 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
     let mut og_title = String::new();
     let mut twitter_title = String::new();
     let mut title_tag = String::new();
+    let mut icon_candidates: Vec<(i32, String)> = Vec::new();
 
     let mut pos = 0;
     while let Some(start) = find_tag(&lower, pos, "meta") {
@@ -419,11 +464,24 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
         let attrs = parse_attrs(&html[start + 5..end]);
         pos = end + 1;
         if let (Some(rel), Some(href)) = (attrs.get("rel"), attrs.get("href")) {
-            let is_image_src = rel
+            let rel_tokens: Vec<String> = rel
                 .split_whitespace()
-                .any(|token| token.eq_ignore_ascii_case("image_src"));
+                .map(|token| token.to_ascii_lowercase())
+                .collect();
+            let is_image_src = rel_tokens.iter().any(|token| token == "image_src");
             if is_image_src && link_image.is_empty() {
                 link_image = href.trim().to_string();
+            }
+            let is_icon = rel_tokens.iter().any(|token| token == "icon");
+            let is_apple_icon = rel_tokens
+                .iter()
+                .any(|token| token.starts_with("apple-touch-icon"));
+            if is_icon || is_apple_icon {
+                let resolved = resolve_url(base_url, href);
+                if !resolved.is_empty() {
+                    let score = icon_score(&attrs, is_apple_icon);
+                    icon_candidates.push((score, resolved));
+                }
             }
         }
     }
@@ -460,16 +518,27 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
     .unwrap_or("");
     let description = truncate_chars(&normalize_text(&description_raw), 600);
 
-    let title_raw = [og_title.as_str(), twitter_title.as_str(), title_tag.as_str()]
-        .into_iter()
-        .find(|s| !s.trim().is_empty())
-        .unwrap_or("");
+    let title_raw = [
+        og_title.as_str(),
+        twitter_title.as_str(),
+        title_tag.as_str(),
+    ]
+    .into_iter()
+    .find(|s| !s.trim().is_empty())
+    .unwrap_or("");
     let title = truncate_chars(&normalize_text(&title_raw), 160);
+
+    let favicon = icon_candidates
+        .into_iter()
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, url)| url)
+        .unwrap_or_else(|| resolve_url(base_url, "/favicon.ico"));
 
     LinkMetadata {
         title,
         description,
         image,
+        favicon,
     }
 }
 
@@ -502,7 +571,10 @@ mod tests {
             <link rel="image_src" href="/fallback.png">
         "#;
         let meta = parse_metadata(html, "https://adarkroom.doublespeakgames.com/");
-        assert_eq!(meta.image, "https://adarkroom.doublespeakgames.com/img/adr.png");
+        assert_eq!(
+            meta.image,
+            "https://adarkroom.doublespeakgames.com/img/adr.png"
+        );
         assert_eq!(meta.description, "A minimalist text adventure");
     }
 
@@ -531,16 +603,52 @@ mod tests {
             </head>
         "#;
         let meta = parse_metadata(html, "https://adarkroom.doublespeakgames.com/");
-        assert_eq!(meta.image, "https://adarkroom.doublespeakgames.com/img/adr.png");
+        assert_eq!(
+            meta.image,
+            "https://adarkroom.doublespeakgames.com/img/adr.png"
+        );
         assert_eq!(meta.description, "A minimalist text adventure");
 
-        let empty = parse_metadata("<html><body>Nothing here</body></html>", "https://example.com/");
-        assert_eq!(empty, LinkMetadata::default());
+        let empty = parse_metadata(
+            "<html><body>Nothing here</body></html>",
+            "https://example.com/",
+        );
+        assert_eq!(empty.title, "");
+        assert_eq!(empty.description, "");
+        assert_eq!(empty.image, "");
+        // Without an icon link, the conventional /favicon.ico is used.
+        assert_eq!(empty.favicon, "https://example.com/favicon.ico");
+    }
+
+    #[test]
+    fn picks_the_best_favicon_and_resolves_relative_urls() {
+        let html = r#"
+            <head>
+              <link rel="icon" href="favicon.svg" type="image/svg+xml" sizes="any">
+              <link rel="icon" href="/icons/16.png" type="image/png" sizes="16x16">
+              <link rel="icon" href="/icons/192.png" type="image/png" sizes="192x192">
+              <link rel="apple-touch-icon" href="/apple.png" sizes="180x180">
+            </head>
+        "#;
+        let meta = parse_metadata(html, "https://games.example.com/play/");
+        assert_eq!(meta.favicon, "https://games.example.com/icons/192.png");
+    }
+
+    #[test]
+    fn falls_back_to_the_site_favicon() {
+        let meta = parse_metadata(
+            "<head><title>Game</title></head>",
+            "https://game.example.org/sub/page",
+        );
+        assert_eq!(meta.favicon, "https://game.example.org/favicon.ico");
     }
 
     #[test]
     fn decodes_html_entities() {
-        assert_eq!(decode_entities("Tom &amp; Jerry &#39;quoted&#x27;"), "Tom & Jerry 'quoted'");
+        assert_eq!(
+            decode_entities("Tom &amp; Jerry &#39;quoted&#x27;"),
+            "Tom & Jerry 'quoted'"
+        );
         assert_eq!(decode_entities("A &unknown; B"), "A &unknown; B");
     }
 
@@ -559,8 +667,12 @@ mod tests {
         tauri::async_runtime::block_on(async {
             for url in urls {
                 let meta = fetch(&client, url).await.unwrap();
-                println!("{url}\n  image: {}\n  desc: {}\n  title: {}", meta.image, meta.description, meta.title);
+                println!(
+                    "{url}\n  image: {}\n  favicon: {}\n  desc: {}\n  title: {}",
+                    meta.image, meta.favicon, meta.description, meta.title
+                );
                 assert!(!meta.image.is_empty(), "no preview image for {url}");
+                assert!(!meta.favicon.is_empty(), "no favicon for {url}");
                 assert!(!meta.description.is_empty(), "no description for {url}");
             }
         });

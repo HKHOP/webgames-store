@@ -24,6 +24,9 @@ pub struct GameEntry {
     pub url: String,
     #[serde(default)]
     pub icon: String,
+    /// Favicon discovered on the game page; preferred for launcher icons.
+    #[serde(default)]
+    pub favicon: String,
     #[serde(default)]
     pub preview: String,
 }
@@ -73,8 +76,15 @@ fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
         if !icon.is_empty() && !(icon.starts_with("https://") || icon.starts_with("http://")) {
             return Err(format!("Game '{}' has an invalid icon URL", game.id));
         }
+        let favicon = game.favicon.trim();
+        if !favicon.is_empty()
+            && !(favicon.starts_with("https://") || favicon.starts_with("http://"))
+        {
+            return Err(format!("Game '{}' has an invalid favicon URL", game.id));
+        }
         let preview = game.preview.trim();
-        if !preview.is_empty() && !(preview.starts_with("https://") || preview.starts_with("http://"))
+        if !preview.is_empty()
+            && !(preview.starts_with("https://") || preview.starts_with("http://"))
         {
             return Err(format!("Game '{}' has an invalid preview URL", game.id));
         }
@@ -97,7 +107,7 @@ pub async fn enrich_games(
     for (index, game) in games.iter().enumerate() {
         let fresh = cache
             .get(&game.url)
-            .map(|entry| !force_refresh && linkmeta::is_fresh(entry, now))
+            .map(|entry| !force_refresh && entry.favicon_checked && linkmeta::is_fresh(entry, now))
             .unwrap_or(false);
         if !fresh {
             pending.push((index, game.url.clone()));
@@ -138,6 +148,8 @@ pub async fn enrich_games(
                         previous.as_ref().map(|p| p.description.clone()),
                     ),
                     image: keep(meta.image, previous.as_ref().map(|p| p.image.clone())),
+                    favicon: keep(meta.favicon, previous.as_ref().map(|p| p.favicon.clone())),
+                    favicon_checked: true,
                 };
                 cache.insert(url, entry);
             }
@@ -153,9 +165,10 @@ pub async fn enrich_games(
         let fetched_image = meta.image.trim();
         if !fetched_image.is_empty() {
             game.preview = fetched_image.to_string();
-            if game.icon.trim().is_empty() {
-                game.icon = fetched_image.to_string();
-            }
+        }
+        let fetched_favicon = meta.favicon.trim();
+        if !fetched_favicon.is_empty() {
+            game.favicon = fetched_favicon.to_string();
         }
         let fetched_description = meta.description.trim();
         if !fetched_description.is_empty() {
@@ -252,6 +265,7 @@ mod tests {
             description: String::new(),
             url: "https://example.com/play".to_string(),
             icon: String::new(),
+            favicon: String::new(),
             preview: String::new(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
@@ -265,6 +279,7 @@ mod tests {
             description: "Fallback description".to_string(),
             url: "https://example.com/play".to_string(),
             icon: "https://example.com/icon.png".to_string(),
+            favicon: "https://example.com/favicon.png".to_string(),
             preview: "https://example.com/preview.png".to_string(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
@@ -278,10 +293,14 @@ mod tests {
             description: String::new(),
             url: "https://example.com/play".to_string(),
             icon: "not-a-url".to_string(),
+            favicon: String::new(),
             preview: String::new(),
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();
+        entry.favicon = "ftp://example.com/favicon.png".to_string();
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
+        entry.favicon = String::new();
         entry.preview = "ftp://example.com/preview.png".to_string();
         assert!(validate_catalog(&catalog_with(entry)).is_err());
     }

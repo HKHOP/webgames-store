@@ -62,15 +62,30 @@ fn desktop_text(s: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
+fn game_app_id(game: &InstalledGame) -> String {
+    util::wayland_app_id(&game.entry.url)
+}
+
+#[cfg(target_os = "linux")]
+fn legacy_app_file(game: &InstalledGame) -> Option<PathBuf> {
+    let app_id = util::sanitize_filename(&game.entry.id);
+    dirs::data_dir().map(|d| {
+        d.join("applications")
+            .join(format!("webgames-store-{app_id}.desktop"))
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn linux_desktop_paths(game: &InstalledGame) -> (Option<PathBuf>, PathBuf) {
     let file_name = format!("{}.desktop", util::sanitize_filename(&game.entry.name));
     let desktop_file = dirs::desktop_dir()
         .filter(|d| d.is_dir())
         .map(|d| d.join(&file_name));
-    let app_id = util::sanitize_filename(&game.entry.id);
+    let app_id = game_app_id(game);
     let app_file = dirs::data_dir()
-        .map(|d| d.join("applications").join(format!("webgames-store-{app_id}.desktop")));
-    (desktop_file, app_file.unwrap_or_else(|| PathBuf::from(format!("webgames-store-{app_id}.desktop"))))
+        .map(|d| d.join("applications").join(format!("{app_id}.desktop")))
+        .unwrap_or_else(|| PathBuf::from(format!("{app_id}.desktop")));
+    (desktop_file, app_file)
 }
 
 #[cfg(target_os = "linux")]
@@ -89,6 +104,7 @@ fn write_linux_desktop(
         game.entry.description.clone()
     };
     let comment: String = comment.chars().take(200).collect();
+    let app_id = game_app_id(game);
     let mut lines = vec![
         "[Desktop Entry]".to_string(),
         "Type=Application".to_string(),
@@ -101,13 +117,19 @@ fn write_linux_desktop(
         "Terminal=false".to_string(),
         "Categories=Game;".to_string(),
         "StartupNotify=true".to_string(),
+        // KWin matches Wayland windows to this entry by app id, which is also
+        // the file name, so the game's favicon is used for the window/taskbar.
+        format!("StartupWMClass={app_id}"),
     ];
     if let Some(icon_path) = icon {
         lines.push(format!("Icon={}", icon_path.to_string_lossy()));
     }
     lines.push(String::new());
-    fs::write(path, lines.join("\n"))
-        .map_err(|e| format!("Could not write desktop shortcut: {e}"))?;
+    let content = lines.join("\n");
+    if fs::read_to_string(path).ok().as_deref() == Some(content.as_str()) {
+        return Ok(());
+    }
+    fs::write(path, content).map_err(|e| format!("Could not write desktop shortcut: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -119,6 +141,9 @@ fn write_linux_desktop(
 #[cfg(target_os = "linux")]
 fn create_linux_shortcuts(game: &InstalledGame, icon: Option<&Path>) -> Result<(), String> {
     let mut errors = Vec::new();
+    if let Some(legacy) = legacy_app_file(game) {
+        let _ = fs::remove_file(legacy);
+    }
     let (desktop_file, app_file) = linux_desktop_paths(game);
     if let Some(path) = desktop_file {
         if let Err(e) = write_linux_desktop(&path, game, icon) {
@@ -142,6 +167,9 @@ fn remove_linux_shortcuts(game: &InstalledGame) {
         let _ = fs::remove_file(path);
     }
     let _ = fs::remove_file(app_file);
+    if let Some(legacy) = legacy_app_file(game) {
+        let _ = fs::remove_file(legacy);
+    }
 }
 
 #[cfg(target_os = "windows")]

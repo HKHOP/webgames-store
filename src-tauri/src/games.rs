@@ -119,7 +119,11 @@ pub async fn download_icon(
     entry: &GameEntry,
     game_dir: &Path,
 ) -> Result<PathBuf, String> {
-    let icon_url = entry.icon.trim();
+    let icon_url = if entry.favicon.trim().is_empty() {
+        entry.icon.trim()
+    } else {
+        entry.favicon.trim()
+    };
     if icon_url.is_empty() {
         return Err("No game icon URL is available".to_string());
     }
@@ -139,10 +143,51 @@ pub async fn download_icon(
     if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
         return Err("Game icon is empty or too large".to_string());
     }
-    let extension = extension_from_url(icon_url).unwrap_or_else(|| sniff_extension(&bytes).to_string());
+    let extension =
+        extension_from_url(icon_url).unwrap_or_else(|| sniff_extension(&bytes).to_string());
+    // Replace any older icon so the shortcut never points at stale artwork.
+    if let Ok(entries) = fs::read_dir(game_dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("icon.") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
     let path = game_dir.join(format!("icon.{extension}"));
     tokio::fs::write(&path, &bytes)
         .await
         .map_err(|e| format!("Could not save game icon: {e}"))?;
+    #[cfg(target_os = "windows")]
+    if extension == "png" {
+        if let Some(ico) = write_png_as_ico(&path, &bytes) {
+            return Ok(ico);
+        }
+    }
     Ok(path)
+}
+
+/// Wrap a PNG in an ICO container. Windows shortcut icon locations can only
+/// point at ICO/EXE/DLL resources, and ICO files may embed PNG data directly.
+#[cfg(target_os = "windows")]
+fn write_png_as_ico(png_path: &Path, png: &[u8]) -> Option<PathBuf> {
+    if !png.starts_with(&[0x89, b'P', b'N', b'G']) || png.len() < 24 {
+        return None;
+    }
+    let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
+    if width == 0 || height == 0 || width > 256 || height > 256 {
+        return None;
+    }
+    let size = u32::try_from(png.len()).ok()?;
+    let mut ico = Vec::with_capacity(22 + png.len());
+    ico.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
+    ico.push(if width == 256 { 0 } else { width as u8 });
+    ico.push(if height == 256 { 0 } else { height as u8 });
+    ico.extend_from_slice(&[0, 0, 1, 0, 32, 0]);
+    ico.extend_from_slice(&size.to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(png);
+    let path = png_path.with_extension("ico");
+    fs::write(&path, ico).ok()?;
+    Some(path)
 }

@@ -264,8 +264,9 @@ function initialOf(name) {
 }
 
 function iconBoxHtml(game, className, lazy = false) {
-  const img = hasText(game.icon)
-    ? `<img class="icon-img" src="${attr(game.icon)}" alt="" ${
+  const icon = hasText(game.favicon) ? game.favicon : game.icon;
+  const img = hasText(icon)
+    ? `<img class="icon-img" src="${attr(icon)}" alt="" ${
         lazy ? 'loading="lazy" decoding="async"' : ''
       } />`
     : '';
@@ -540,7 +541,7 @@ function renderSettings() {
     <div class="settings-grid">
       <div class="panel">
         <h3>Catalog</h3>
-        <p>The store fetches <code style="display:inline;padding:2px 6px">catalog.json</code> from the public repository, then loads each game link's own preview image and description (the same title, image, and summary chat apps show for a shared link) and caches them locally. Catalog image and description fields are only used as fallbacks. Games you install are snapshot into their own folders so the store can update its listing without breaking installs.</p>
+        <p>The store fetches <code style="display:inline;padding:2px 6px">catalog.json</code> from the public repository, then loads each game link's own preview image, favicon, and description and caches them locally. The favicon is used for the game's window, taskbar, and shortcut icons, while the preview image is shown as cover art. Catalog icon and description fields are only used as fallbacks. Games you install are snapshot into their own folders so the store can update its listing without breaking installs.</p>
         <code>${esc(st?.catalog_url || state.catalogMeta.url || '')}</code>
         <div class="row">
           <button id="settings-refresh-btn" class="btn ghost small" type="button" ${state.catalogLoading ? 'disabled' : ''}>

@@ -7,8 +7,8 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 ## Features
 
 - **Auto-updating catalog** fetched from `https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json`
-- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image and description (Open Graph, Twitter Card, `meta description`, `image_src`), cached locally for 7 days. Fetched metadata is preferred; catalog `icon`, `preview`, and `description` values are only fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too.
-- **Game store pages** with name, fetched preview cover art, icon (catalog icon or preview image), and description
+- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, favicon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="icon">`), cached locally for 7 days. Fetched metadata is preferred; catalog `icon`, `preview`, and `description` values are only fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too.
+- **Game store pages** with name, fetched preview cover art, favicon icon, and description
 - **Per-game installs** under the user's app data folder (never system-wide):
   - Windows: `%LOCALAPPDATA%\WebGamesStore\games\<Game Name>\`
   - Linux: `~/.local/share/webgames-store/games/<Game Name>/`
@@ -18,7 +18,8 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Automatically updated to the latest Stable version when a newer one is available (games are relinked and old cached versions are cleaned up)
   - Cache size can be inspected and cleaned from Settings
 - **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
-  - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall
+  - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall, using the game page's favicon
+  - The game window's Wayland app id matches its desktop entry, so the favicon is also used in the titlebar and taskbar
   - Shortcuts invoke `webgames-store` from `PATH` rather than embedding the app's location; the app/installer registers the command, so moving the app does not break shortcuts
 - **Isolated game data**: each game has its own `profile/` folder passed as Chromium's `--user-data-dir`
 - **WebGPU + discrete GPU**:
@@ -67,9 +68,9 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | --- | --- | --- |
 | `id` | yes | Unique slug, used by `--launch` and shortcuts |
 | `name` | yes | Display name; also used for the game folder name (sanitized) |
-| `url` | yes | `http(s)` URL of the web game; its link preview supplies cover art and description |
+| `url` | yes | `http(s)` URL of the web game; its page supplies cover art, favicon, and description |
 | `description` | no | Fallback description used only if the game page has none |
-| `icon` | no | Fallback `http(s)` icon URL; defaults to the fetched preview image |
+| `icon` | no | Fallback `http(s)` icon URL used when the page has no favicon |
 | `preview` | no | Fallback `http(s)` cover image URL; normally supplied by the game page's link preview |
 
 ## Development
