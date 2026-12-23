@@ -3822,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "webgames-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs 6.0.0",
  "futures-util",

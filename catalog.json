@@ -414,6 +414,11 @@
       "url": "https://wasm.rip/files/rocketleague/index.html",
       "preview": "https://wasm.rip/img/rocketleague.jpg",
       "icon": "https://cdn.jsdelivr.net/gh/squidward5/rl-webport@favicon-v1/favicon.ico"
+    },
+    {
+      "id": "eaglercraft",
+      "name": "EaglerCraft",
+      "url": "https://eaglercraft.com/play"
     }
   ]
 }
