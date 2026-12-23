@@ -8,7 +8,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 
 - **Auto-updating catalog** fetched from `https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json`
 - **Multiple catalog sources**: add or remove catalog links in Settings; games from every link are merged (duplicate ids keep the first entry)
-- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. The PWA/manifest icon is preferred, then a catalog `icon`, then the page favicon. Catalog `preview` and `description` values are fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too.
+- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. The PWA/manifest icon is preferred, then the page favicon, then a catalog `icon`. Catalog `preview` and `description` values are fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too.
 - **Game store pages** with name, fetched preview cover art, PWA/favicon icon, and description
 - **Per-game installs** under the user's app data folder (never system-wide):
   - Windows: `%LOCALAPPDATA%\WebGamesStore\games\<Game Name>\`

@@ -219,17 +219,18 @@ pub async fn enrich_games(
         if !fetched_image.is_empty() {
             game.preview = fetched_image.to_string();
         }
-        // Prefer the PWA/manifest icon, then an explicit catalog icon, and
-        // finally the page favicon.
+        // Prefer the PWA/manifest icon, then the page favicon, and only then
+        // the catalog artwork. Catalog images are often wide cover art, which
+        // looks wrong when cropped into a square launcher icon.
         let pwa_icon = meta.pwa_icon.trim();
         let favicon = meta.favicon.trim();
         let catalog_icon = game.icon.trim();
         let chosen_icon = if !pwa_icon.is_empty() {
             pwa_icon
-        } else if !catalog_icon.is_empty() {
-            catalog_icon
-        } else {
+        } else if !favicon.is_empty() {
             favicon
+        } else {
+            catalog_icon
         };
         if !chosen_icon.is_empty() {
             game.app_icon = chosen_icon.to_string();
