@@ -8,6 +8,7 @@ mod launcher;
 mod linkmeta;
 mod runtime;
 mod shortcuts;
+mod updater;
 mod util;
 
 use tokio::sync::Mutex;
@@ -35,6 +36,7 @@ fn parse_launch_arg(args: &[String]) -> Option<String> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     integration::register_cli();
+    updater::cleanup_updates();
     if let Some(game_id) = parse_launch_arg(&args) {
         if let Err(err) = launcher::launch_installed_game(&game_id) {
             util::log_launch_error(&game_id, &err);
@@ -48,6 +50,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::load_catalog,
+            commands::load_cached_catalog,
             commands::get_catalog_sources,
             commands::save_catalog_sources,
             commands::list_installed,
@@ -58,6 +61,9 @@ fn main() {
             commands::update_runtimes,
             commands::remove_runtime_version,
             commands::clean_runtime_cache,
+            commands::get_app_version,
+            commands::check_for_update,
+            commands::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running WebGames Store");

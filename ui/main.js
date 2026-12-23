@@ -28,6 +28,12 @@ const state = {
   runtimeStatus: null,
   runtimeBusy: false,
   runtimeProgress: null,
+  appVersion: '',
+  updateInfo: null,
+  updateChecking: false,
+  updateBusy: false,
+  updateError: null,
+  updateProgress: null,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -190,7 +196,7 @@ function updateStatusChip() {
   chip.classList.remove('loading', 'offline', 'error');
   if (state.catalogLoading) {
     chip.classList.add('loading');
-    text.textContent = 'Loading catalog…';
+    text.textContent = state.catalog.length > 0 ? 'Refreshing catalog…' : 'Loading catalog…';
     chip.title = state.catalogMeta.sources.join('\n');
     return;
   }
@@ -535,6 +541,29 @@ function renderSettings() {
   const catalogLine = state.catalogMeta.fetchedAt
     ? `Last fetched ${timeAgo(state.catalogMeta.fetchedAt)}${state.catalogMeta.offline ? ' (cached copy)' : ''}`
     : 'Not fetched yet';
+
+  const update = state.updateInfo;
+  let updateTags = '';
+  if (state.updateChecking) {
+    updateTags = '<span class="tag">Checking GitHub…</span>';
+  } else if (update) {
+    updateTags = `<span class="tag">Installed: ${esc(update.current_version)}</span>`;
+    if (update.available) {
+      updateTags += `<span class="tag warning">Update available: ${esc(update.latest_version)}</span>`;
+    } else if (update.latest_version) {
+      updateTags += '<span class="tag success">Up to date</span>';
+    }
+  } else {
+    updateTags = `<span class="tag">Installed: ${esc(state.appVersion || '0.1.0')}</span>`;
+  }
+  if (state.updateError && !state.updateChecking) {
+    updateTags += '<span class="tag warning">Check failed</span>';
+  }
+  const updateNotes =
+    update?.available && update.notes
+      ? `<details class="update-notes"><summary>Release notes for ${esc(update.latest_version)}</summary><pre>${esc(update.notes)}</pre></details>`
+      : '';
+  const canInstallUpdate = Boolean(update?.available && update?.asset_url && !state.updateBusy);
   const catalogSources = state.catalogSources.length
     ? state.catalogSources
         .map(
@@ -599,8 +628,37 @@ function renderSettings() {
       </div>
 
       <div class="panel wide">
+        <h3>Updater</h3>
+        <div class="runtime-status-line">${updateTags}</div>
+        ${
+          state.updateError && !state.updateChecking
+            ? `<p class="muted" style="margin:8px 0 0">${esc(state.updateError)}</p>`
+            : ''
+        }
+        ${updateNotes}
+        <p>Checks GitHub releases for a newer WebGames Store. On Linux the new AppImage is downloaded and started, then this window closes. On Windows the installer runs and reopens the app.</p>
+        <div id="update-progress" class="install-progress ${state.updateBusy || state.updateProgress ? '' : 'hidden'}">
+          <div class="progress-head">
+            <span id="update-progress-label" class="progress-label"></span>
+            <span id="update-progress-detail" class="progress-detail"></span>
+          </div>
+          <div id="update-progress-bar" class="bar">
+            <div id="update-progress-fill" class="bar-fill"></div>
+          </div>
+        </div>
+        <div class="row">
+          <button id="check-update-btn" class="btn ghost small" type="button" ${state.updateChecking ? 'disabled' : ''}>
+            ${icons.refresh}<span>${state.updateChecking ? 'Checking…' : 'Check for updates'}</span>
+          </button>
+          <button id="install-update-btn" class="btn primary small" type="button" ${canInstallUpdate ? '' : 'disabled'}>
+            ${icons.install}<span>${state.updateBusy ? 'Updating…' : 'Download &amp; restart'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="panel wide">
         <h3>About</h3>
-        <p>WebGames Store 0.1.0 · MIT License · Built with Rust and Tauri. Catalog entries are fetched from the repository on GitHub.</p>
+        <p>WebGames Store ${esc(state.appVersion || '0.1.0')} · MIT License · Built with Rust and Tauri. Catalog entries are fetched from the repository on GitHub.</p>
       </div>
     </div>
   </div>`;
@@ -626,9 +684,14 @@ function renderSettings() {
   if (checkBtn) checkBtn.addEventListener('click', () => runRuntimeUpdate(false));
   const cleanBtn = document.getElementById('clean-runtime-btn');
   if (cleanBtn) cleanBtn.addEventListener('click', cleanRuntimeCache);
+  const checkUpdateBtn = document.getElementById('check-update-btn');
+  if (checkUpdateBtn) checkUpdateBtn.addEventListener('click', () => checkForUpdate(false));
+  const installUpdateBtn = document.getElementById('install-update-btn');
+  if (installUpdateBtn) installUpdateBtn.addEventListener('click', installUpdate);
   container.querySelectorAll('[data-remove-runtime]').forEach((btn) => {
     btn.addEventListener('click', () => removeRuntimeVersion(btn.dataset.removeRuntime));
   });
+  updateUpdateProgressUI();
 }
 
 function render() {
@@ -690,8 +753,19 @@ function goBack() {
 
 /* ------------------------------ Actions ------------------------------ */
 
-async function fetchCatalog(manual = false) {
-  if (manual && state.catalogLoading) return;
+function renderAfterBackgroundRefresh() {
+  updateCounts();
+  updateStatusChip();
+  renderBanner();
+  // Keep the Settings form (and whatever the user is typing) untouched.
+  if (state.view !== 'settings') render();
+}
+
+async function fetchCatalog(manual = false, background = false) {
+  if (state.catalogLoading) {
+    if (manual) toast('The catalog is already refreshing', 'info');
+    return;
+  }
   state.catalogLoading = true;
   if (manual) $('#refresh-btn')?.classList.add('spinning');
   updateStatusChip();
@@ -714,6 +788,8 @@ async function fetchCatalog(manual = false) {
     }
   } catch (error) {
     state.catalogError = prettyError(error);
+    // Keep showing the already loaded list instead of replacing it with an error.
+    if (state.catalog.length > 0) state.catalogMeta.offline = true;
     if (manual) toast(state.catalogError, 'error');
   } finally {
     state.catalogLoading = false;
@@ -726,7 +802,24 @@ async function fetchCatalog(manual = false) {
       }
     }
     if (manual) render();
+    else if (background) renderAfterBackgroundRefresh();
     else renderBanner();
+  }
+}
+
+/// Show the cached catalog immediately; the network refresh happens later.
+async function loadCachedCatalog() {
+  try {
+    const res = await invoke('load_cached_catalog');
+    if (!res) return;
+    state.catalog = res.games || [];
+    state.catalogMeta = {
+      sources: res.sources || state.catalogSources,
+      offline: false,
+      fetchedAt: res.fetched_at || 0,
+    };
+  } catch (error) {
+    console.error(error);
   }
 }
 
@@ -883,6 +976,102 @@ async function cleanRuntimeCache() {
   render();
 }
 
+/* ------------------------------ Updater ------------------------------ */
+
+async function fetchAppVersion() {
+  try {
+    state.appVersion = await invoke('get_app_version');
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function checkForUpdate(silent = false) {
+  if (state.updateChecking) return;
+  state.updateChecking = true;
+  state.updateError = null;
+  if (!silent && state.view === 'settings') renderSettings();
+  try {
+    state.updateInfo = await invoke('check_for_update');
+    if (silent && state.updateInfo.available) {
+      toast(`WebGames Store ${state.updateInfo.latest_version} is available in Settings`, 'info', 5000);
+    }
+  } catch (error) {
+    state.updateError = prettyError(error);
+    if (!silent) toast(state.updateError, 'error', 6000);
+  } finally {
+    state.updateChecking = false;
+    if (state.view === 'settings') renderSettings();
+  }
+}
+
+async function installUpdate() {
+  if (state.updateBusy) return;
+  const info = state.updateInfo;
+  if (!info?.available) return;
+  const confirmed = await showConfirm(
+    `Update to WebGames Store ${info.latest_version}?`,
+    'The update downloads in the background. When it is ready the store restarts on the new version.',
+    'Update & restart'
+  );
+  if (!confirmed) return;
+  state.updateBusy = true;
+  state.updateError = null;
+  state.updateProgress = {
+    stage: 'starting',
+    version: info.latest_version,
+    downloaded: 0,
+    total: null,
+    message: 'Preparing update…',
+  };
+  renderSettings();
+  try {
+    await invoke('install_update');
+    // The backend restarts the app, so this only runs if the process is
+    // still alive while the new one starts.
+    toast('Update ready. Restarting…', 'success', 6000);
+  } catch (error) {
+    state.updateError = prettyError(error);
+    toast(state.updateError, 'error', 7000);
+    state.updateBusy = false;
+    state.updateProgress = null;
+    if (state.view === 'settings') renderSettings();
+  }
+}
+
+function updateUpdateProgressUI() {
+  const panel = document.getElementById('update-progress');
+  if (!panel) return;
+  const p = state.updateProgress;
+  const show = Boolean(p) || state.updateBusy;
+  panel.classList.toggle('hidden', !show);
+  if (!show || !p) return;
+  const label = document.getElementById('update-progress-label');
+  const detail = document.getElementById('update-progress-detail');
+  const bar = document.getElementById('update-progress-bar');
+  const fill = document.getElementById('update-progress-fill');
+  if (!label || !detail || !bar || !fill) return;
+  if (p.stage === 'downloading') {
+    const version = p.version ? ` ${p.version}` : '';
+    label.textContent = `Downloading WebGames Store${version}`;
+    const pct = progressPercent(p);
+    if (pct == null) {
+      bar.classList.add('indeterminate');
+      fill.style.width = '';
+      detail.textContent = formatBytes(p.downloaded);
+    } else {
+      bar.classList.remove('indeterminate');
+      fill.style.width = `${pct}%`;
+      detail.textContent = `${pct}% · ${formatBytes(p.downloaded)} / ${formatBytes(p.total)}`;
+    }
+  } else {
+    label.textContent = p.message || 'Preparing update…';
+    detail.textContent = '';
+    bar.classList.add('indeterminate');
+    fill.style.width = '';
+  }
+}
+
 /* ------------------------------ Events ------------------------------- */
 
 async function handleProgress(p) {
@@ -910,6 +1099,15 @@ async function handleProgress(p) {
     }
     state.runtimeProgress = p;
     renderBanner();
+  } else if (p.kind === 'update') {
+    if (p.stage === 'error') {
+      state.updateProgress = null;
+      state.updateBusy = false;
+      updateUpdateProgressUI();
+      return;
+    }
+    state.updateProgress = p;
+    updateUpdateProgressUI();
   }
 }
 
@@ -985,8 +1183,11 @@ async function init() {
   }
   render();
   await fetchCatalogSources();
-  await Promise.all([fetchCatalog(false), fetchInstalled()]);
+  // Show the cached catalog instantly, then refresh it in the background.
+  await Promise.all([fetchInstalled(), fetchAppVersion(), loadCachedCatalog()]);
   render();
+  fetchCatalog(false, true);
+  checkForUpdate(true);
   runRuntimeUpdate(true);
 }
 

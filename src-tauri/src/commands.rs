@@ -3,6 +3,7 @@ use crate::games::{self, InstalledGame};
 use crate::launcher;
 use crate::runtime::{self, RuntimeSource};
 use crate::shortcuts;
+use crate::updater;
 use crate::util::{self, ProgressEvent};
 use crate::AppState;
 use serde::Serialize;
@@ -156,6 +157,14 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
         offline: false,
         fetched_at,
     })
+}
+
+/// Return the catalog from the local cache immediately, without touching the
+/// network, so the store can render its list while a refresh runs in the
+/// background.
+#[tauri::command]
+pub fn load_cached_catalog() -> Option<CatalogResponse> {
+    catalog::cached_response(false).ok()
 }
 
 #[tauri::command]
@@ -405,6 +414,23 @@ pub async fn remove_runtime_version(
             .map_err(|e| format!("Could not remove cached runtime: {e}"))?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    updater::current_version().to_string()
+}
+
+#[tauri::command]
+pub async fn check_for_update() -> Result<updater::UpdateInfo, String> {
+    let client = util::http_client();
+    updater::check(&client).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    let client = util::http_client();
+    updater::install(&app, &client).await
 }
 
 #[tauri::command]

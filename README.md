@@ -7,6 +7,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 ## Features
 
 - **Auto-updating catalog** fetched from `https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json`
+  - The cached catalog is shown immediately on startup, so the store opens without waiting for the network; the list then refreshes in the background and updates in place
 - **Multiple catalog sources**: add or remove catalog links in Settings; games from every link are merged (duplicate ids keep the first entry)
 - **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. A catalog `icon` is a manual override and always wins; otherwise the PWA/manifest icon is preferred, then the page favicon. Catalog `preview` and `description` values are fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too. Non-square icon images are center-cropped to a square so launcher and taskbar icons look right.
 - **Game store pages** with name, fetched preview cover art, PWA/favicon icon, and description
@@ -28,6 +29,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
   - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics (native Wayland rendering is kept; Vulkan UI compositing is not forced because Chrome's Wayland backend rejects it and shows a black window)
 - **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management
+- **Updater**: Settings checks GitHub releases for a newer version (and a check runs quietly on startup, showing a notification when one is available). On Linux it downloads the new AppImage, starts it, and exits so the new version takes over; on Windows it runs the NSIS installer silently and reopens the app.
 - **Installers**:
   - **Linux AppImage**: single-file bundle. On launch it installs itself to `~/Applications/WebGames_Store.AppImage` (replacing the previous copy, so running a new AppImage updates the installed version), registers `~/.local/bin/webgames-store` to launch that installed copy, adds `~/.local/bin` to your PATH (if needed), and installs the app-menu entry, Desktop shortcut, and multi-size icon under `~/.local/share`. The desktop entry and GTK app id both use `com.hkhop.webgamesstore`, so KDE/Wayland associates the window with the entry and shows the icon in the taskbar.
   - **Windows NSIS installer**: lightweight per-user installer (~4 MB, no admin required) that installs to `%LOCALAPPDATA%\WebGames Store`, adds the install directory to the user `PATH`, creates desktop and Start Menu shortcuts, and cleans up the `PATH` entry on uninstall. WebView2 uses the lightweight download bootstrapper (already present on Windows 10/11). The app also maintains a `webgames-store.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps` so the command works even if the executable is moved.
@@ -115,7 +117,7 @@ Outputs:
 - `src-tauri/target/x86_64-pc-windows-gnu/release/webgames-store.exe`
 - `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/WebGames Store_0.1.0_x64-setup.exe`
 
-CI builds both installers on GitHub Actions (see `.github/workflows/build.yml`) and uploads them as artifacts.
+CI builds both installers on GitHub Actions (see `.github/workflows/build.yml`), uploads them as artifacts, and for `v*` tags publishes them to GitHub Releases.
 
 ## How launching works
 

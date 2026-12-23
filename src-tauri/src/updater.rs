@@ -1,0 +1,406 @@
+use crate::runtime;
+use crate::util::{self, ProgressEvent};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+use tokio::io::AsyncWriteExt;
+
+const RELEASES_API: &str =
+    "https://api.github.com/repos/HKHOP/webgames-store/releases/latest";
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    published_at: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    assets: Vec<ReleaseAsset>,
+}
+
+#[derive(Deserialize, Clone)]
+struct ReleaseAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub available: bool,
+    pub notes: String,
+    pub published_at: String,
+    pub release_url: String,
+    pub asset_name: String,
+    pub asset_url: String,
+    pub asset_size: u64,
+    pub platform: String,
+}
+
+pub fn current_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+fn platform_key() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "unsupported"
+    }
+}
+
+fn installer_extension() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "exe"
+    } else {
+        "AppImage"
+    }
+}
+
+fn is_platform_installer(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if cfg!(target_os = "windows") {
+        lower.ends_with(".exe")
+    } else if cfg!(target_os = "linux") {
+        lower.ends_with(".appimage")
+    } else {
+        false
+    }
+}
+
+fn pick_asset(assets: &[ReleaseAsset]) -> Option<ReleaseAsset> {
+    let mut candidates: Vec<&ReleaseAsset> =
+        assets.iter().filter(|a| is_platform_installer(&a.name)).collect();
+    // Prefer the NSIS setup executable when a release also ships other .exe files.
+    candidates.sort_by_key(|a| !a.name.to_ascii_lowercase().contains("setup"));
+    candidates.first().map(|a| (*a).clone())
+}
+
+fn release_to_info(release: Release) -> UpdateInfo {
+    let current = current_version().to_string();
+    let latest = release
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+    let available = !latest.is_empty() && runtime::is_newer(&latest, &current);
+    let asset = pick_asset(&release.assets);
+    UpdateInfo {
+        current_version: current,
+        latest_version: if latest.is_empty() {
+            release.tag_name.trim().to_string()
+        } else {
+            latest
+        },
+        available,
+        notes: release.body,
+        published_at: release.published_at,
+        release_url: release.html_url,
+        asset_name: asset.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+        asset_url: asset
+            .as_ref()
+            .map(|a| a.browser_download_url.clone())
+            .unwrap_or_default(),
+        asset_size: asset.map(|a| a.size).unwrap_or(0),
+        platform: platform_key().to_string(),
+    }
+}
+
+/// Ask GitHub for the latest published release and compare it with this build.
+pub async fn check(client: &reqwest::Client) -> Result<UpdateInfo, String> {
+    let response = client
+        .get(RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach GitHub: {e}"))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err("No releases have been published yet.".to_string());
+    }
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        let hint = if status == reqwest::StatusCode::FORBIDDEN {
+            " (GitHub API rate limit?)"
+        } else {
+            ""
+        };
+        let snippet: String = body.chars().take(160).collect();
+        return Err(format!(
+            "GitHub returned {}{hint}: {}",
+            status.as_u16(),
+            snippet.trim()
+        ));
+    }
+    let release: Release = response
+        .json()
+        .await
+        .map_err(|e| format!("Invalid GitHub release response: {e}"))?;
+    Ok(release_to_info(release))
+}
+
+fn emit(app: &AppHandle, event: ProgressEvent) {
+    let _ = app.emit("store-progress", event);
+}
+
+fn progress(
+    app: &AppHandle,
+    info: &UpdateInfo,
+    stage: &str,
+    downloaded: u64,
+    total: Option<u64>,
+    message: String,
+) {
+    emit(
+        app,
+        ProgressEvent {
+            kind: "update".to_string(),
+            game_id: None,
+            version: Some(info.latest_version.clone()),
+            stage: stage.to_string(),
+            downloaded,
+            total,
+            message: Some(message),
+        },
+    );
+}
+
+async fn download(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    info: &UpdateInfo,
+) -> Result<PathBuf, String> {
+    let url = info.asset_url.trim();
+    let parsed = reqwest::Url::parse(url).map_err(|e| format!("Invalid update URL: {e}"))?;
+    if parsed.scheme() != "https"
+        || !matches!(
+            parsed.host_str(),
+            Some("github.com" | "api.github.com" | "objects.githubusercontent.com")
+        )
+    {
+        return Err("The update download URL is not a trusted GitHub URL.".to_string());
+    }
+
+    let response = client
+        .get(url)
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| format!("Could not download the update: {e}"))?;
+    let response = response
+        .error_for_status()
+        .map_err(|e| format!("Update download failed: {e}"))?;
+    let total = response
+        .content_length()
+        .or((info.asset_size > 0).then_some(info.asset_size));
+
+    let dir = util::app_data_dir()?.join("updates");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("Could not create the update folder: {e}"))?;
+    let extension = Path::new(&info.asset_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_else(|| installer_extension());
+    let file_name = format!("WebGames_Store_{}.{}", info.latest_version, extension);
+    let part = dir.join(format!("{file_name}.part"));
+    let final_path = dir.join(&file_name);
+    let _ = tokio::fs::remove_file(&part).await;
+
+    let mut file = tokio::fs::File::create(&part)
+        .await
+        .map_err(|e| format!("Could not create the update file: {e}"))?;
+    let mut stream = response.bytes_stream();
+    let mut downloaded = 0u64;
+    let mut last_emit = Instant::now() - Duration::from_secs(1);
+    progress(
+        app,
+        info,
+        "downloading",
+        0,
+        total,
+        format!("Downloading WebGames Store {}", info.latest_version),
+    );
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| format!("Update download interrupted: {e}"))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Could not write the update: {e}"))?;
+        downloaded += chunk.len() as u64;
+        if last_emit.elapsed() >= Duration::from_millis(120) {
+            progress(
+                app,
+                info,
+                "downloading",
+                downloaded,
+                total,
+                format!("Downloading WebGames Store {}", info.latest_version),
+            );
+            last_emit = Instant::now();
+        }
+    }
+    file.flush()
+        .await
+        .map_err(|e| format!("Could not finish the update download: {e}"))?;
+    drop(file);
+    let _ = tokio::fs::remove_file(&final_path).await;
+    tokio::fs::rename(&part, &final_path)
+        .await
+        .map_err(|e| format!("Could not finalize the update download: {e}"))?;
+    progress(
+        app,
+        info,
+        "downloading",
+        downloaded,
+        total,
+        format!("Downloaded WebGames Store {}", info.latest_version),
+    );
+    Ok(final_path)
+}
+
+#[cfg(target_os = "linux")]
+fn launch(app: &AppHandle, installer: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
+
+    std::fs::set_permissions(installer, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("Could not make the new AppImage executable: {e}"))?;
+    // Start the new AppImage, then quit this instance. The new one registers
+    // itself over the installed copy while this process is still exiting.
+    Command::new(installer)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not start the new AppImage: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn launch(app: &AppHandle, installer: &Path) -> Result<(), String> {
+    use std::process::Command;
+
+    let current = std::env::current_exe()
+        .map_err(|e| format!("Could not determine the application executable: {e}"))?;
+    let installer = installer.to_string_lossy().replace('\'', "''");
+    let current = current.to_string_lossy().replace('\'', "''");
+    // Let this app exit first, install silently, then start the new build.
+    let script = format!(
+        "Start-Sleep -Seconds 2; Start-Process -Wait -FilePath '{installer}' -ArgumentList '/S'; Start-Sleep -Seconds 2; Start-Process -FilePath '{current}'"
+    );
+    let mut command = Command::new("powershell");
+    command.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script]);
+    util::hide_console(&mut command);
+    command
+        .spawn()
+        .map_err(|e| format!("Could not start the installer: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn launch(_app: &AppHandle, _installer: &Path) -> Result<(), String> {
+    Err("Updates are not supported on this platform.".to_string())
+}
+
+/// Download the newest release for this platform and hand off to it.
+pub async fn install(app: &AppHandle, client: &reqwest::Client) -> Result<(), String> {
+    let info = check(client).await?;
+    if !info.available {
+        return Err(format!(
+            "WebGames Store {} is already up to date.",
+            info.current_version
+        ));
+    }
+    if info.asset_url.trim().is_empty() {
+        return Err("This release has no installer for your platform.".to_string());
+    }
+    let installer = download(app, client, &info).await?;
+    progress(
+        app,
+        &info,
+        "installing",
+        0,
+        None,
+        format!("Restarting into WebGames Store {}…", info.latest_version),
+    );
+    launch(app, &installer)
+}
+
+/// Remove stale downloaded installers so old update files do not pile up.
+/// The AppImage this process is running from is never touched.
+pub fn cleanup_updates() {
+    let Ok(dir) = util::app_data_dir().map(|d| d.join("updates")) else {
+        return;
+    };
+    let running = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if running.as_ref().map(|r| r == &path).unwrap_or(false) {
+            continue;
+        }
+        if path.extension().map(|e| e == "part").unwrap_or(false) {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| t.elapsed().map(|e| e.as_secs() > 86_400).unwrap_or(false))
+            .unwrap_or(false);
+        if stale {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_release_at_the_platform_installer() {
+        let release: Release = serde_json::from_value(serde_json::json!({
+            "tag_name": "v9.9.9",
+            "body": "notes",
+            "assets": [
+                {"name": "source.tar.gz", "browser_download_url": "https://example.com/source.tar.gz", "size": 2},
+                {"name": "WebGames_Store_9.9.9_amd64.AppImage", "browser_download_url": "https://example.com/app.AppImage", "size": 3},
+                {"name": "WebGames_Store_9.9.9_x64-setup.exe", "browser_download_url": "https://example.com/setup.exe", "size": 4}
+            ]
+        }))
+        .unwrap();
+        let info = release_to_info(release);
+        assert_eq!(info.latest_version, "9.9.9");
+        assert!(info.available);
+        if cfg!(target_os = "windows") {
+            assert!(info.asset_name.ends_with(".exe"));
+        } else if cfg!(target_os = "linux") {
+            assert!(info.asset_name.ends_with(".AppImage"));
+        }
+    }
+
+    #[test]
+    fn ignores_releases_that_are_not_newer() {
+        let release: Release = serde_json::from_value(serde_json::json!({
+            "tag_name": format!("v{}", current_version()),
+        }))
+        .unwrap();
+        assert!(!release_to_info(release).available);
+    }
+}

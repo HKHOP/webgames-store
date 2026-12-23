@@ -1199,6 +1199,32 @@ button {
   border-color: rgba(251, 191, 36, 0.3);
 }
 
+.update-notes {
+  margin: 0 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(8, 7, 17, 0.4);
+  padding: 10px 14px;
+}
+
+.update-notes summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #d7d2ee;
+}
+
+.update-notes pre {
+  margin: 10px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .stats-row {
   display: flex;
   flex-wrap: wrap;
