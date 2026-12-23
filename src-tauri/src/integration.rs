@@ -9,9 +9,10 @@ const SHIM_MARKER: &str = "Managed by WebGames Store";
 const PROFILE_MARKER: &str = "# Added by WebGames Store";
 
 /// Make the `webgames-store` command available on PATH and register the app
-/// for the desktop environment. Shortcuts can then call `webgames-store`
-/// instead of embedding the executable path, and moving the app is repaired
-/// the next time the app is started.
+/// for the desktop environment. On Linux, an AppImage installs itself to a
+/// stable location and the wrapper points at that copy. Shortcuts can then
+/// call `webgames-store` instead of embedding the executable path, and running
+/// a new AppImage replaces the installed copy.
 pub fn register_cli() {
     #[cfg(target_os = "linux")]
     {
@@ -57,30 +58,53 @@ fn sh_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_app_target() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("Could not determine the application executable: {e}"))?;
-    let exe = fs::canonicalize(&exe).unwrap_or(exe);
-
+fn running_appimage(exe: &Path) -> Option<PathBuf> {
     // Only trust `$APPIMAGE` when this process really is running from the
     // AppImage's mount (APPDIR). Otherwise a shell started inside some other
     // AppImage would leak its `$APPIMAGE` variable into a plain binary run.
-    if let (Some(appimage), Some(appdir)) =
-        (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"))
-    {
-        let appimage = PathBuf::from(appimage);
-        let appdir = PathBuf::from(appdir);
-        if !appimage.as_os_str().is_empty() {
-            let inside = exe.starts_with(&appdir)
-                || fs::canonicalize(&appdir)
-                    .map(|dir| exe.starts_with(dir))
-                    .unwrap_or(false);
-            if inside {
-                return Ok(fs::canonicalize(&appimage).unwrap_or(appimage));
-            }
-        }
+    let appimage = std::env::var_os("APPIMAGE")?;
+    let appdir = std::env::var_os("APPDIR")?;
+    let appimage = PathBuf::from(appimage);
+    if appimage.as_os_str().is_empty() {
+        return None;
     }
-    Ok(exe)
+    let appdir = PathBuf::from(appdir);
+    let inside = exe.starts_with(&appdir)
+        || fs::canonicalize(&appdir)
+            .map(|dir| exe.starts_with(dir))
+            .unwrap_or(false);
+    if !inside {
+        return None;
+    }
+    Some(fs::canonicalize(&appimage).unwrap_or(appimage))
+}
+
+/// Install the AppImage that is currently running to a stable location so the
+/// wrapper/desktop entry keep working even if the downloaded/original file is
+/// moved or deleted. Running a newer AppImage replaces this copy.
+#[cfg(target_os = "linux")]
+fn install_appimage(home: &Path, running: &Path) -> Result<PathBuf, String> {
+    let dir = home.join("Applications");
+    let installed = dir.join("WebGames_Store.AppImage");
+    let same_file = fs::canonicalize(&installed)
+        .map(|path| path == running)
+        .unwrap_or(false);
+    if same_file {
+        return Ok(installed);
+    }
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let tmp = dir.join(".WebGames_Store.AppImage.tmp-wgs");
+    fs::copy(running, &tmp)
+        .map_err(|e| format!("Could not copy AppImage to {}: {e}", tmp.display()))?;
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("Could not make {} executable: {e}", tmp.display()))?;
+    if let Err(err) = fs::rename(&tmp, &installed) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Could not install {}: {err}", installed.display()));
+    }
+    Ok(installed)
 }
 
 #[cfg(target_os = "linux")]
@@ -116,7 +140,20 @@ fn ensure_local_bin_in_path(home: &Path, local_bin: &Path) {
 #[cfg(target_os = "linux")]
 fn register_linux() -> Result<(), String> {
     let home = dirs::home_dir().ok_or_else(|| "Could not determine the home directory".to_string())?;
-    let target = linux_app_target()?;
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Could not determine the application executable: {e}"))?;
+    let exe = fs::canonicalize(&exe).unwrap_or(exe);
+    let target = match running_appimage(&exe) {
+        Some(appimage) => match install_appimage(&home, &appimage) {
+            Ok(installed) => installed,
+            Err(err) => {
+                // Fall back to the running AppImage if copying fails.
+                util::log_launch_error("integration", &err);
+                appimage
+            }
+        },
+        None => exe,
+    };
     let target_str = target.to_string_lossy().to_string();
 
     // 1. `webgames-store` wrapper in ~/.local/bin so shortcuts can call the
