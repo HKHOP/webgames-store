@@ -265,7 +265,7 @@ function initialOf(name) {
 }
 
 function iconBoxHtml(game, className, lazy = false) {
-  const icon = hasText(game.favicon) ? game.favicon : game.icon;
+  const icon = hasText(game.app_icon) ? game.app_icon : game.icon;
   const img = hasText(icon)
     ? `<img class="icon-img" src="${attr(icon)}" alt="" ${
         lazy ? 'loading="lazy" decoding="async"' : ''

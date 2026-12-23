@@ -74,9 +74,11 @@ pub struct GameEntry {
     pub url: String,
     #[serde(default)]
     pub icon: String,
-    /// Favicon discovered on the game page; preferred for launcher icons.
-    #[serde(default)]
-    pub favicon: String,
+    /// PWA icon discovered on the game page (or a favicon fallback), used for
+    /// launcher and window icons. `alias` keeps older saved game metadata
+    /// readable.
+    #[serde(default, alias = "favicon")]
+    pub app_icon: String,
     #[serde(default)]
     pub preview: String,
 }
@@ -126,11 +128,11 @@ fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
         if !icon.is_empty() && !(icon.starts_with("https://") || icon.starts_with("http://")) {
             return Err(format!("Game '{}' has an invalid icon URL", game.id));
         }
-        let favicon = game.favicon.trim();
-        if !favicon.is_empty()
-            && !(favicon.starts_with("https://") || favicon.starts_with("http://"))
+        let app_icon = game.app_icon.trim();
+        if !app_icon.is_empty()
+            && !(app_icon.starts_with("https://") || app_icon.starts_with("http://"))
         {
-            return Err(format!("Game '{}' has an invalid favicon URL", game.id));
+            return Err(format!("Game '{}' has an invalid app icon URL", game.id));
         }
         let preview = game.preview.trim();
         if !preview.is_empty()
@@ -157,7 +159,7 @@ pub async fn enrich_games(
     for (index, game) in games.iter().enumerate() {
         let fresh = cache
             .get(&game.url)
-            .map(|entry| !force_refresh && entry.favicon_checked && linkmeta::is_fresh(entry, now))
+            .map(|entry| !force_refresh && entry.manifest_checked && linkmeta::is_fresh(entry, now))
             .unwrap_or(false);
         if !fresh {
             pending.push((index, game.url.clone()));
@@ -199,7 +201,8 @@ pub async fn enrich_games(
                     ),
                     image: keep(meta.image, previous.as_ref().map(|p| p.image.clone())),
                     favicon: keep(meta.favicon, previous.as_ref().map(|p| p.favicon.clone())),
-                    favicon_checked: true,
+                    pwa_icon: keep(meta.pwa_icon, previous.as_ref().map(|p| p.pwa_icon.clone())),
+                    manifest_checked: true,
                 };
                 cache.insert(url, entry);
             }
@@ -216,9 +219,20 @@ pub async fn enrich_games(
         if !fetched_image.is_empty() {
             game.preview = fetched_image.to_string();
         }
-        let fetched_favicon = meta.favicon.trim();
-        if !fetched_favicon.is_empty() {
-            game.favicon = fetched_favicon.to_string();
+        // Prefer the PWA/manifest icon, then an explicit catalog icon, and
+        // finally the page favicon.
+        let pwa_icon = meta.pwa_icon.trim();
+        let favicon = meta.favicon.trim();
+        let catalog_icon = game.icon.trim();
+        let chosen_icon = if !pwa_icon.is_empty() {
+            pwa_icon
+        } else if !catalog_icon.is_empty() {
+            catalog_icon
+        } else {
+            favicon
+        };
+        if !chosen_icon.is_empty() {
+            game.app_icon = chosen_icon.to_string();
         }
         let fetched_description = meta.description.trim();
         if !fetched_description.is_empty() {
@@ -315,7 +329,7 @@ mod tests {
             description: String::new(),
             url: "https://example.com/play".to_string(),
             icon: String::new(),
-            favicon: String::new(),
+            app_icon: String::new(),
             preview: String::new(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
@@ -329,7 +343,7 @@ mod tests {
             description: "Fallback description".to_string(),
             url: "https://example.com/play".to_string(),
             icon: "https://example.com/icon.png".to_string(),
-            favicon: "https://example.com/favicon.png".to_string(),
+            app_icon: "https://example.com/favicon.png".to_string(),
             preview: "https://example.com/preview.png".to_string(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
@@ -362,14 +376,14 @@ mod tests {
             description: String::new(),
             url: "https://example.com/play".to_string(),
             icon: "not-a-url".to_string(),
-            favicon: String::new(),
+            app_icon: String::new(),
             preview: String::new(),
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();
-        entry.favicon = "ftp://example.com/favicon.png".to_string();
+        entry.app_icon = "ftp://example.com/favicon.png".to_string();
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
-        entry.favicon = String::new();
+        entry.app_icon = String::new();
         entry.preview = "ftp://example.com/preview.png".to_string();
         assert!(validate_catalog(&catalog_with(entry)).is_err());
     }

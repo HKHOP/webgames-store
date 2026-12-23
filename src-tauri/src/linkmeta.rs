@@ -17,6 +17,8 @@ pub struct LinkMetadata {
     pub description: String,
     pub image: String,
     pub favicon: String,
+    pub manifest: String,
+    pub pwa_icon: String,
 }
 
 impl LinkMetadata {
@@ -25,6 +27,7 @@ impl LinkMetadata {
             && self.description.is_empty()
             && self.image.is_empty()
             && self.favicon.is_empty()
+            && self.pwa_icon.is_empty()
     }
 }
 
@@ -40,11 +43,12 @@ pub struct CachedLink {
     pub image: String,
     #[serde(default)]
     pub favicon: String,
-    /// Whether this entry was fetched by a version that looks for favicons.
-    /// Entries from older caches are refetched once instead of keeping the
-    /// link-preview image as the game icon for a week.
     #[serde(default)]
-    pub favicon_checked: bool,
+    pub pwa_icon: String,
+    /// Whether this entry was fetched by a version that looks for a web app
+    /// manifest icon. Older cache entries are refetched once.
+    #[serde(default)]
+    pub manifest_checked: bool,
 }
 
 impl CachedLink {
@@ -54,6 +58,8 @@ impl CachedLink {
             description: self.description.clone(),
             image: self.image.clone(),
             favicon: self.favicon.clone(),
+            manifest: String::new(),
+            pwa_icon: self.pwa_icon.clone(),
         }
     }
 }
@@ -149,7 +155,113 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<LinkMetadata, 
         return Err("Game page returned an empty response".to_string());
     }
     let html = String::from_utf8_lossy(&body);
-    Ok(parse_metadata(&html, final_url.as_str()))
+    let mut metadata = parse_metadata(&html, final_url.as_str());
+    if !metadata.manifest.is_empty() {
+        metadata.pwa_icon = fetch_manifest_icon(client, &metadata.manifest).await;
+    }
+    Ok(metadata)
+}
+
+/// Fetch a web app manifest and return its best icon URL.
+async fn fetch_manifest_icon(client: &reqwest::Client, manifest_url: &str) -> String {
+    let response = match client
+        .get(manifest_url)
+        .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
+        .header(
+            reqwest::header::ACCEPT,
+            "application/manifest+json,application/json,*/*;q=0.8",
+        )
+        .header(reqwest::header::USER_AGENT, BROWSER_USER_AGENT)
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(_) => return String::new(),
+    };
+    if !response.status().is_success() {
+        return String::new();
+    }
+    let final_url = response.url().clone();
+    let bytes = match response.bytes().await {
+        Ok(bytes) => bytes,
+        Err(_) => return String::new(),
+    };
+    if bytes.is_empty() || bytes.len() > 1024 * 1024 {
+        return String::new();
+    }
+    let manifest: serde_json::Value = match serde_json::from_slice(&bytes) {
+        Ok(manifest) => manifest,
+        Err(_) => return String::new(),
+    };
+    parse_manifest_icon(&manifest, final_url.as_str())
+}
+
+fn parse_manifest_icon(manifest: &serde_json::Value, manifest_url: &str) -> String {
+    let Some(icons) = manifest.get("icons").and_then(|icons| icons.as_array()) else {
+        return String::new();
+    };
+    let mut best: Option<(i32, String)> = None;
+    for icon in icons {
+        let Some(src) = icon.get("src").and_then(|src| src.as_str()) else {
+            continue;
+        };
+        let resolved = resolve_url(manifest_url, src);
+        if resolved.is_empty() {
+            continue;
+        }
+        let kind = icon
+            .get("type")
+            .and_then(|kind| kind.as_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let purpose = icon
+            .get("purpose")
+            .and_then(|purpose| purpose.as_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if purpose.contains("monochrome") {
+            continue;
+        }
+        let sizes = icon
+            .get("sizes")
+            .and_then(|sizes| sizes.as_str())
+            .unwrap_or_default();
+        let score = manifest_icon_score(&kind, &purpose, sizes);
+        if best.as_ref().map(|(best_score, _)| score > *best_score).unwrap_or(true) {
+            best = Some((score, resolved));
+        }
+    }
+    best.map(|(_, url)| url).unwrap_or_default()
+}
+
+fn manifest_icon_score(kind: &str, purpose: &str, sizes: &str) -> i32 {
+    let mut score = 0;
+    if kind.contains("png") {
+        score += 40;
+    } else if kind.contains("svg") {
+        score -= 20;
+    } else if kind.contains("webp") {
+        score += 10;
+    }
+    if purpose.contains("any") {
+        score += 30;
+    } else if purpose.contains("maskable") {
+        score += 10;
+    }
+    let max_size = sizes
+        .split_whitespace()
+        .filter_map(|size| size.split(['x', 'X']).next())
+        .filter_map(|width| width.parse::<i32>().ok())
+        .max()
+        .unwrap_or(0);
+    // Prefer launcher-sized icons: large enough to look sharp, small enough
+    // for Windows shortcut ICO conversion.
+    score += if (192..=256).contains(&max_size) {
+        300
+    } else {
+        max_size.min(256)
+    };
+    score
 }
 
 fn find_tag_end(lower: &str, from: usize) -> Option<usize> {
@@ -378,6 +490,7 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
     let mut twitter_title = String::new();
     let mut title_tag = String::new();
     let mut icon_candidates: Vec<(i32, String)> = Vec::new();
+    let mut manifest = String::new();
 
     let mut pos = 0;
     while let Some(start) = find_tag(&lower, pos, "meta") {
@@ -476,6 +589,10 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
             let is_apple_icon = rel_tokens
                 .iter()
                 .any(|token| token.starts_with("apple-touch-icon"));
+            let is_manifest = rel_tokens.iter().any(|token| token == "manifest");
+            if is_manifest && manifest.is_empty() {
+                manifest = resolve_url(base_url, href);
+            }
             if is_icon || is_apple_icon {
                 let resolved = resolve_url(base_url, href);
                 if !resolved.is_empty() {
@@ -539,6 +656,8 @@ pub fn parse_metadata(html: &str, base_url: &str) -> LinkMetadata {
         description,
         image,
         favicon,
+        manifest,
+        pwa_icon: String::new(),
     }
 }
 
@@ -632,6 +751,38 @@ mod tests {
         "#;
         let meta = parse_metadata(html, "https://games.example.com/play/");
         assert_eq!(meta.favicon, "https://games.example.com/icons/192.png");
+    }
+
+    #[test]
+    fn resolves_manifest_links() {
+        let html = r#"
+            <head>
+              <link rel="manifest" href="/app/site.webmanifest">
+              <link rel="icon" href="/favicon.png">
+            </head>
+        "#;
+        let meta = parse_metadata(html, "https://game.example.com/play/");
+        assert_eq!(meta.manifest, "https://game.example.com/app/site.webmanifest");
+        assert_eq!(meta.favicon, "https://game.example.com/favicon.png");
+    }
+
+    #[test]
+    fn picks_the_best_manifest_icon() {
+        let manifest: serde_json::Value = serde_json::from_str(
+            r#"{
+              "icons": [
+                {"src": "icons/48.png", "sizes": "48x48", "type": "image/png"},
+                {"src": "icons/maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+                {"src": "icons/app.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                {"src": "icons/mono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "monochrome"}
+              ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_manifest_icon(&manifest, "https://game.example.com/manifest.json"),
+            "https://game.example.com/icons/app.png"
+        );
     }
 
     #[test]

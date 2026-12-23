@@ -119,10 +119,10 @@ pub async fn download_icon(
     entry: &GameEntry,
     game_dir: &Path,
 ) -> Result<PathBuf, String> {
-    let icon_url = if entry.favicon.trim().is_empty() {
+    let icon_url = if entry.app_icon.trim().is_empty() {
         entry.icon.trim()
     } else {
-        entry.favicon.trim()
+        entry.app_icon.trim()
     };
     if icon_url.is_empty() {
         return Err("No game icon URL is available".to_string());
