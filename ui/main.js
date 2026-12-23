@@ -574,7 +574,6 @@ function renderSettings() {
 
       <div class="panel">
         <h3>Storage</h3>
-        <p>All games and runtimes live in your user data folder — never system-wide.</p>
         <code>${esc(st?.data_dir || '')}</code>
         <div class="stats-row">
           <div class="stat-box"><div class="stat-label">Installed</div><div class="stat-value">${state.installed.length}</div></div>
