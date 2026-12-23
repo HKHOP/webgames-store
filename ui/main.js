@@ -584,7 +584,7 @@ function renderSettings() {
           <li>Chromium flags: <code style="display:inline;padding:2px 5px">--enable-unsafe-webgpu</code>, <code style="display:inline;padding:2px 5px">--ignore-gpu-blocklist</code>, <code style="display:inline;padding:2px 5px">--force-high-performance-gpu</code></li>
           <li>Windows: high-performance GPU preference registered for the store and each game's runtime executable.</li>
           <li>Linux: NVIDIA PRIME render offload variables on NVIDIA systems, or <code style="display:inline;padding:2px 5px">DRI_PRIME=1</code> for Mesa hybrid graphics.</li>
-          <li>Vulkan is enabled on Linux so Dawn can expose WebGPU adapters.</li>
+          <li>WebGPU uses Chromium's Dawn (Vulkan backend on Linux) while keeping native Wayland rendering.</li>
         </ul>
       </div>
 

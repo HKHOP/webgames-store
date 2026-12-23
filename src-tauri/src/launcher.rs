@@ -95,7 +95,10 @@ pub fn launch_installed_game(id: &str) -> Result<(), String> {
     cmd.arg("--window-size=1280,800");
     #[cfg(target_os = "linux")]
     {
-        cmd.arg("--enable-features=Vulkan");
+        // Do not add `--enable-features=Vulkan` here: current Chrome defaults
+        // to the native Wayland platform, and its Wayland surface factory is
+        // not compatible with Vulkan, which renders the game window black.
+        // WebGPU still reaches Vulkan through Dawn without that feature flag.
         cmd.arg("--class=WebGamesStore");
         apply_linux_gpu_env(&mut cmd);
     }

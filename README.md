@@ -24,7 +24,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 - **WebGPU + discrete GPU**:
   - Launches games with WebGPU and GPU rasterization enabled (`--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`, `--enable-gpu-rasterization`, `--force-high-performance-gpu`)
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
-  - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics; enables Vulkan on Linux
+  - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics (native Wayland rendering is kept; Vulkan UI compositing is not forced because Chrome's Wayland backend rejects it and shows a black window)
 - **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management
 - **Installers**:
   - **Linux AppImage**: single-file bundle. On first launch it registers `~/.local/bin/webgames-store`, adds `~/.local/bin` to your PATH (if needed), and installs the app-menu entry and icon under `~/.local/share`.
