@@ -193,7 +193,7 @@ fn start_embed_server(id: &str, html: String) -> Result<u16, String> {
     Ok(port)
 }
 
-fn spawn_embed_host(id: &str) -> Result<(), String> {
+fn spawn_launch_host(id: &str) -> Result<(), String> {
     let exe = integration::self_command_path()?;
     let mut cmd = Command::new(exe);
     cmd.args(["--launch", id]);
@@ -214,7 +214,7 @@ fn spawn_embed_host(id: &str) -> Result<(), String> {
     }
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Could not start the embed launcher: {e}"))?;
+        .map_err(|e| format!("Could not start the game launcher: {e}"))?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });
@@ -234,18 +234,52 @@ fn refresh_entry_from_cache(game: &mut games::InstalledGame) {
     }
 }
 
-/// Entry point used by the Store UI. Embed games delegate to a detached
-/// `--launch <id>` helper so the localhost iframe wrapper stays alive even if
-/// the Store window is closed, and shuts down when the game window exits.
+fn runtime_paths(game: &games::InstalledGame) -> Result<(PathBuf, PathBuf), String> {
+    let dir = games::game_dir(game)?;
+    Ok((dir.join("runtime"), dir.join("profile")))
+}
+
+pub fn is_installed_game_running(game: &games::InstalledGame) -> Result<bool, String> {
+    let (runtime_dir, profile) = runtime_paths(game)?;
+    Ok(crate::process::is_running(&runtime_dir, &profile))
+}
+
+pub fn running_installed_games() -> Result<Vec<String>, String> {
+    let mut targets = Vec::new();
+    for game in games::installed_games()? {
+        let (runtime_dir, profile) = runtime_paths(&game)?;
+        targets.push((game.entry.id, runtime_dir, profile));
+    }
+    Ok(crate::process::running_ids(&targets))
+}
+
+pub fn close_installed_game(id: &str) -> Result<(), String> {
+    let game = games::find_installed(id)?
+        .ok_or_else(|| format!("Game '{id}' is not installed."))?;
+    let (runtime_dir, profile) = runtime_paths(&game)?;
+    crate::process::close_game(&runtime_dir, &profile)
+}
+
+/// Entry point used by the Store UI. Every game delegates to a detached
+/// `--launch <id>` helper so the launcher stays alive after the Store window
+/// closes (keeping the embed wrapper and Discord Rich Presence alive until the
+/// game exits), and shuts down when the game window exits.
 pub fn launch_installed_game(id: &str) -> Result<(), String> {
     let Some(mut game) = games::find_installed(id)? else {
         return Err(format!("Game '{id}' is not installed."));
     };
     refresh_entry_from_cache(&mut game);
-    if game.entry.embed {
-        return spawn_embed_host(id);
+    let dir = games::game_dir(&game)?;
+    if !runtime_exe_in(&dir).is_file() {
+        return Err(
+            "The Chromium runtime is missing for this game. Open WebGames Store and reinstall it."
+                .to_string(),
+        );
     }
-    launch_game_inner(&game, false)
+    if is_installed_game_running(&game)? {
+        return Err(format!("{} is already running. Close it first.", game.entry.name));
+    }
+    spawn_launch_host(id)
 }
 
 /// Entry point used by `webgames-store --launch <id>` (CLI and shortcuts).
@@ -254,12 +288,16 @@ pub fn launch_installed_game_cli(id: &str) -> Result<(), String> {
         return Err(format!("Game '{id}' is not installed."));
     };
     refresh_entry_from_cache(&mut game);
-    launch_game_inner(&game, game.entry.embed)
+    launch_game_inner(&game)
 }
 
-fn launch_game_inner(game: &games::InstalledGame, wait_for_exit: bool) -> Result<(), String> {
+fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
     let id = game.entry.id.as_str();
     let dir = games::game_dir(game)?;
+    let (runtime_dir, profile) = runtime_paths(game)?;
+    if crate::process::is_running(&runtime_dir, &profile) {
+        return Err(format!("{} is already running. Close it first.", game.entry.name));
+    }
     let exe = runtime_exe_in(&dir);
     if !exe.is_file() {
         return Err(
@@ -267,7 +305,6 @@ fn launch_game_inner(game: &games::InstalledGame, wait_for_exit: bool) -> Result
                 .to_string(),
         );
     }
-    let profile = dir.join("profile");
     std::fs::create_dir_all(&profile)
         .map_err(|e| format!("Could not create the game profile folder: {e}"))?;
 
@@ -383,12 +420,10 @@ fn launch_game_inner(game: &games::InstalledGame, wait_for_exit: bool) -> Result
     updated.last_launched_at = Some(util::now_unix());
     let _ = games::save_installed(&updated);
 
-    if wait_for_exit {
-        let _ = child.wait();
-    } else {
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+    let mut presence = crate::discord::DiscordPresence::start(&game.entry);
+    let _ = child.wait();
+    if let Some(presence) = presence.as_mut() {
+        presence.clear();
     }
     Ok(())
 }

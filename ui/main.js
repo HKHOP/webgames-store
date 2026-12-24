@@ -4,6 +4,7 @@ const { listen } = window.__TAURI__.event;
 const icons = {
   install: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 19h16"/></svg>`,
   play: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.52.85l10.2-6.5a1 1 0 0 0 0-1.7L9.52 4.65A1 1 0 0 0 8 5.5z"/></svg>`,
+  stop: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
   trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>`,
   wrench: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4 2.6-2.6z"/></svg>`,
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
@@ -25,6 +26,9 @@ const state = {
   installing: {},
   installProgress: {},
   uninstalling: null,
+  launching: {},
+  stopping: null,
+  running: new Set(),
   runtimeStatus: null,
   runtimeBusy: false,
   runtimeProgress: null,
@@ -372,19 +376,28 @@ function renderDetail() {
   const installed = findInstalled(game.id);
   const busyInstall = Boolean(state.installing[game.id]);
   const busyUninstall = state.uninstalling === game.id;
+  const busyLaunch = Boolean(state.launching[game.id]);
+  const busyStop = state.stopping === game.id;
+  const gameRunning = Boolean(installed) && state.running.has(game.id);
+  const busyGame = busyInstall || busyUninstall || busyLaunch || busyStop || gameRunning;
   const prog = state.installProgress[game.id] || null;
   const showProgress = busyInstall || Boolean(prog);
 
   let actions = '';
   if (installed) {
+    const mainButton = gameRunning
+      ? `<button class="btn stop" data-action="close" type="button" ${busyStop ? 'disabled' : ''}>
+          ${busyStop ? '<span class="btn-spinner"></span><span>Closing…</span>' : `${icons.stop}<span>Close game</span>`}
+        </button>`
+      : `<button class="btn play" data-action="play" type="button" ${busyUninstall || busyLaunch || busyStop ? 'disabled' : ''}>
+          ${busyLaunch ? '<span class="btn-spinner"></span><span>Launching…</span>' : `${icons.play}<span>Play</span>`}
+        </button>`;
     actions = `
-      <button class="btn play" data-action="play" type="button" ${busyUninstall ? 'disabled' : ''}>
-        ${icons.play}<span>Play</span>
-      </button>
-      <button class="btn ghost" data-action="repair" type="button" ${busyInstall || busyUninstall ? 'disabled' : ''}>
+      ${mainButton}
+      <button class="btn ghost" data-action="repair" type="button" ${busyGame ? 'disabled' : ''}>
         ${busyInstall ? '<span class="btn-spinner"></span><span>Repairing…</span>' : `${icons.wrench}<span>Repair</span>`}
       </button>
-      <button class="btn danger" data-action="uninstall" type="button" ${busyUninstall || busyInstall ? 'disabled' : ''}>
+      <button class="btn danger" data-action="uninstall" type="button" ${busyGame ? 'disabled' : ''}>
         ${busyUninstall ? '<span class="btn-spinner"></span><span>Removing…</span>' : `${icons.trash}<span>Uninstall</span>`}
       </button>`;
   } else {
@@ -918,13 +931,67 @@ async function installGame(id) {
   }
 }
 
+async function refreshRunningGames() {
+  try {
+    const ids = (await invoke('running_games')) || [];
+    const next = new Set(ids);
+    const changed =
+      next.size !== state.running.size || [...next].some((id) => !state.running.has(id));
+    if (!changed) return;
+    state.running = next;
+    render();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function waitForRunning(id, expected, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    await refreshRunningGames();
+    if (state.running.has(id) === expected) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return state.running.has(id) === expected;
+}
+
 async function launchGame(id) {
+  if (state.launching[id] || state.running.has(id)) return;
   const game = findGame(id) || findInstalled(id);
+  const name = game ? game.name : 'game';
+  state.launching[id] = true;
+  render();
   try {
     await invoke('launch_game', { gameId: id });
-    toast(`Launching ${game ? game.name : 'game'}…`, 'success');
+    toast(`Launching ${name}…`, 'success');
+    const started = await waitForRunning(id, true);
+    if (!started) toast(`Could not detect ${name} starting. Check the launcher log.`, 'error', 6000);
   } catch (error) {
     toast(prettyError(error), 'error', 6000);
+    await refreshRunningGames();
+  } finally {
+    delete state.launching[id];
+    render();
+  }
+}
+
+async function closeGame(id) {
+  if (state.stopping === id) return;
+  const game = findGame(id) || findInstalled(id);
+  const name = game ? game.name : 'game';
+  state.stopping = id;
+  render();
+  try {
+    await invoke('close_game', { gameId: id });
+    const stopped = await waitForRunning(id, false, 4000);
+    if (stopped) toast(`${name} closed`, 'success');
+    else toast(`Could not close ${name}.`, 'error', 6000);
+  } catch (error) {
+    toast(prettyError(error), 'error', 6000);
+    await refreshRunningGames();
+  } finally {
+    state.stopping = null;
+    render();
   }
 }
 
@@ -1159,6 +1226,7 @@ function bindEvents() {
     const action = btn.dataset.action;
     if (action === 'install' || action === 'repair') installGame(id);
     else if (action === 'play') launchGame(id);
+    else if (action === 'close') closeGame(id);
     else if (action === 'uninstall') uninstallGame(id);
   });
 
@@ -1193,11 +1261,16 @@ async function init() {
   render();
   await fetchCatalogSources();
   // Show the cached catalog instantly, then refresh it in the background.
-  await Promise.all([fetchInstalled(), fetchAppVersion(), loadCachedCatalog()]);
+  await Promise.all([fetchInstalled(), fetchAppVersion(), loadCachedCatalog(), refreshRunningGames()]);
   render();
   fetchCatalog(false, true);
   checkForUpdate(true);
   runRuntimeUpdate(true);
+  setInterval(refreshRunningGames, 1000);
+  window.addEventListener('focus', refreshRunningGames);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshRunningGames();
+  });
 }
 
 window.addEventListener('DOMContentLoaded', init);

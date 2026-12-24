@@ -21,6 +21,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Cache size can be inspected and cleaned from Settings
 - **Per-game ad blocking**: catalog entries can opt out with `"block_ads": false`; games with blocking enabled load the MV3 uBlock Origin Lite extension from the app data extension folder
 - **uBlock Origin Lite**: the official Chromium MV3 build is bundled with the app, unpacked into app data on first game launch, and refreshed when the app ships a newer extension version. Its default enabled rulesets block common ads and trackers. The extension is GPL-3.0; its license and upstream source revisions are included under `src-tauri/resources/`.
+- **Discord Rich Presence**: while a game is running, the launcher shows it as your Discord activity with the catalog's game artwork (icon or preview cover) and clears it when the game window closes. Works whenever a local Discord client is running; if Discord is closed, games launch normally without presence.
 - **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
   - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall, using the game page's PWA or favicon icon
   - The game window's Wayland app id matches its desktop entry, so the game icon is also used in the titlebar and taskbar
@@ -31,6 +32,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
   - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics (native Wayland rendering is kept; Vulkan UI compositing is not forced because Chrome's Wayland backend rejects it and shows a black window)
 - **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management
+- **Running-game detection**: the store scans system processes for each installed game's own Chromium runtime/profile on Linux and Windows. While a game is running, its Play button becomes **Close game** (even after closing and reopening the store, or launching from a desktop/Start Menu shortcut), and launching the same game again is refused until it is closed.
 - **Updater**: Settings checks GitHub releases for a newer version (and a check runs quietly on startup, showing a notification when one is available). On Linux it downloads the new AppImage, starts it, and exits so the new version takes over; on Windows it runs the NSIS installer silently and reopens the app.
 - **Installers**:
   - **Linux AppImage**: single-file bundle. On launch it installs itself to `~/Applications/WebGames_Store.AppImage` (replacing the previous copy, so running a new AppImage updates the installed version), registers `~/.local/bin/webgames-store` to launch that installed copy, adds `~/.local/bin` to your PATH (if needed), and installs the app-menu entry, Desktop shortcut, and multi-size icon under `~/.local/share`. The desktop entry and GTK app id both use `com.hkhop.webgamesstore`, so KDE/Wayland associates the window with the entry and shows the icon in the taskbar.
@@ -137,7 +139,7 @@ Shortcuts and the Play button run:
 webgames-store --launch <game-id>
 ```
 
-`webgames-store` is resolved from `PATH` (the app/installer registers it). The executable handles `--launch` before starting the Tauri GUI: it finds the installed game's `game.json`, launches the game's hard-linked Chromium runtime with `--app=<url>`, `--user-data-dir=<game>/profile`, and the WebGPU / discrete-GPU flags, then exits. If a launcher fails, the error is written to `<data folder>/logs/launcher.log`.
+`webgames-store` is resolved from `PATH` (the app/installer registers it). The executable handles `--launch` before starting the Tauri GUI: it finds the installed game's `game.json`, launches the game's hard-linked Chromium runtime with `--app=<url>`, `--user-data-dir=<game>/profile`, and the WebGPU / discrete-GPU flags, then waits for the game window to exit so it can keep the local embed wrapper and Discord Rich Presence alive. Clicking Play in the Store delegates to the same detached `--launch` process, so closing the Store does not end the game or its presence. The store detects running games by matching processes whose executable lives in the game's `runtime/` folder or whose command line uses its `profile/` folder, so it works across store restarts and shortcut launches; clicking **Close game** terminates those processes. If a launcher fails, the error is written to `<data folder>/logs/launcher.log`.
 
 ## License
 

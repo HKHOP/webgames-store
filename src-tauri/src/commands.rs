@@ -207,6 +207,14 @@ pub async fn install_game(
     })?;
     let client = util::http_client();
     let existing = games::find_installed(&game_id)?;
+    if let Some(game) = &existing {
+        if launcher::is_installed_game_running(game)? {
+            return Err(format!(
+                "{} is running. Close it before reinstalling or repairing it.",
+                game.entry.name
+            ));
+        }
+    }
     let source = runtime::resolve_runtime_source(&client).await?;
 
     if let Err(err) =
@@ -293,6 +301,9 @@ pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Resu
     let _guard = state.op_lock.lock().await;
     let game = games::find_installed(&game_id)?
         .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
+    if launcher::is_installed_game_running(&game)? {
+        return Err(format!("{} is running. Close it before uninstalling it.", game.entry.name));
+    }
     shortcuts::remove_shortcuts(&game);
     let dir = games::game_dir(&game)?;
     if dir.is_dir() {
@@ -306,6 +317,16 @@ pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Resu
 #[tauri::command]
 pub async fn launch_game(game_id: String) -> Result<(), String> {
     launcher::launch_installed_game(&game_id)
+}
+
+#[tauri::command]
+pub fn running_games() -> Result<Vec<String>, String> {
+    launcher::running_installed_games()
+}
+
+#[tauri::command]
+pub async fn close_game(game_id: String) -> Result<(), String> {
+    launcher::close_installed_game(&game_id)
 }
 
 #[tauri::command]

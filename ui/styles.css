@@ -859,6 +859,17 @@ button {
   transform: translateY(-1px);
 }
 
+.btn.stop {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #fff;
+  box-shadow: 0 10px 26px rgba(220, 38, 38, 0.3);
+}
+
+.btn.stop:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
 .btn.ghost {
   background: rgba(255, 255, 255, 0.045);
   border-color: var(--border);

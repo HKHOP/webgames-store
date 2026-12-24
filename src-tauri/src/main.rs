@@ -3,11 +3,13 @@
 mod adblock;
 mod catalog;
 mod commands;
+mod discord;
 mod focus;
 mod games;
 mod integration;
 mod launcher;
 mod linkmeta;
+mod process;
 mod runtime;
 mod shortcuts;
 mod updater;
@@ -60,6 +62,8 @@ fn main() {
             commands::install_game,
             commands::uninstall_game,
             commands::launch_game,
+            commands::running_games,
+            commands::close_game,
             commands::get_runtime_status,
             commands::update_runtimes,
             commands::remove_runtime_version,
