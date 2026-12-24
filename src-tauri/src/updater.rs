@@ -8,6 +8,8 @@ use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
 const RELEASES_API: &str = "https://api.github.com/repos/HKHOP/webgames-store/releases/latest";
+const RELEASES_LATEST_PAGE: &str = "https://github.com/HKHOP/webgames-store/releases/latest";
+const REPO: &str = "HKHOP/webgames-store";
 
 #[derive(Deserialize)]
 struct Release {
@@ -117,8 +119,47 @@ fn release_to_info(release: Release) -> UpdateInfo {
     }
 }
 
-/// Ask GitHub for the latest published release and compare it with this build.
-pub async fn check(client: &reqwest::Client) -> Result<UpdateInfo, String> {
+fn parse_tag_from_release_url(url: &str) -> Option<String> {
+    let rest = url.split("/releases/tag/").nth(1)?;
+    let tag = rest.split(['?', '#', '/']).next().unwrap_or("").trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// Extract asset download links from GitHub's release "expanded assets" HTML.
+fn parse_release_assets_html(html: &str, tag: &str) -> Vec<ReleaseAsset> {
+    let marker = format!("/releases/download/{tag}/");
+    let mut assets = Vec::new();
+    let mut search_from = 0;
+    while let Some(relative) = html[search_from..].find(&marker) {
+        let index = search_from + relative;
+        let path_start = html[..index]
+            .rfind(['"', '\''])
+            .map(|quote| quote + 1)
+            .unwrap_or(index);
+        let tail = &html[index + marker.len()..];
+        let name_end = tail
+            .find(|c: char| matches!(c, '"' | '\'' | '<' | '>' | ' ' | '\n' | '\r' | '\t'))
+            .unwrap_or(tail.len());
+        let raw_name = &tail[..name_end];
+        let href_end = index + marker.len() + name_end;
+        let href = &html[path_start..href_end];
+        if !raw_name.is_empty() && !assets.iter().any(|a: &ReleaseAsset| a.name == raw_name) {
+            assets.push(ReleaseAsset {
+                name: raw_name.to_string(),
+                browser_download_url: format!("https://github.com{href}"),
+                size: 0,
+            });
+        }
+        search_from = href_end;
+    }
+    assets
+}
+
+async fn check_api(client: &reqwest::Client) -> Result<UpdateInfo, String> {
     let response = client
         .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
@@ -131,24 +172,85 @@ pub async fn check(client: &reqwest::Client) -> Result<UpdateInfo, String> {
         return Err("No releases have been published yet.".to_string());
     }
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        let hint = if status == reqwest::StatusCode::FORBIDDEN {
-            " (GitHub API rate limit?)"
-        } else {
-            ""
-        };
-        let snippet: String = body.chars().take(160).collect();
-        return Err(format!(
-            "GitHub returned {}{hint}: {}",
-            status.as_u16(),
-            snippet.trim()
-        ));
+        if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        {
+            return Err("GitHub's public release API is rate-limited right now.".to_string());
+        }
+        return Err(format!("GitHub returned HTTP {}.", status.as_u16()));
     }
     let release: Release = response
         .json()
         .await
         .map_err(|e| format!("Invalid GitHub release response: {e}"))?;
     Ok(release_to_info(release))
+}
+
+/// Fall back to GitHub's regular release pages (not the rate-limited REST
+/// API) so update checks keep working when unauthenticated API requests are
+/// throttled.
+async fn check_web(client: &reqwest::Client) -> Result<UpdateInfo, String> {
+    let response = client
+        .get(RELEASES_LATEST_PAGE)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach GitHub: {e}"))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err("No releases have been published yet.".to_string());
+    }
+    if !status.is_success() {
+        return Err(format!("GitHub returned HTTP {}.", status.as_u16()));
+    }
+    let release_url = response.url().to_string();
+    let tag = parse_tag_from_release_url(&release_url).ok_or_else(|| {
+        if response.url().path().trim_end_matches('/').ends_with("/releases") {
+            "No releases have been published yet.".to_string()
+        } else {
+            "Could not determine the latest release tag from GitHub.".to_string()
+        }
+    })?;
+
+    let expanded_url = format!("https://github.com/{REPO}/releases/expanded_assets/{tag}");
+    let mut assets = Vec::new();
+    if let Ok(resp) = client
+        .get(&expanded_url)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(html) = resp.text().await {
+                assets = parse_release_assets_html(&html, &tag);
+            }
+        }
+    }
+
+    let release = Release {
+        tag_name: tag.clone(),
+        body: String::new(),
+        published_at: String::new(),
+        html_url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
+        assets,
+    };
+    Ok(release_to_info(release))
+}
+
+/// Ask GitHub for the latest published release and compare it with this build.
+pub async fn check(client: &reqwest::Client) -> Result<UpdateInfo, String> {
+    match check_api(client).await {
+        Ok(info) => Ok(info),
+        Err(api_err) => match check_web(client).await {
+            Ok(info) => Ok(info),
+            Err(web_err) => {
+                if api_err == "No releases have been published yet." {
+                    Err(api_err)
+                } else {
+                    Err(format!("Could not check for updates: {web_err}"))
+                }
+            }
+        },
+    }
 }
 
 fn emit(app: &AppHandle, event: ProgressEvent) {
@@ -403,5 +505,42 @@ mod tests {
         }))
         .unwrap();
         assert!(!release_to_info(release).available);
+    }
+
+    #[test]
+    fn parses_tag_from_release_redirect_url() {
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/HKHOP/webgames-store/releases/tag/v9.9.9"
+            )
+            .as_deref(),
+            Some("v9.9.9")
+        );
+        assert_eq!(
+            parse_tag_from_release_url("https://github.com/HKHOP/webgames-store/releases"),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_assets_from_release_page_html() {
+        let html = r#"
+            <a href="/HKHOP/webgames-store/releases/download/v9.9.9/WebGames.Store_9.9.9_amd64.AppImage">AppImage</a>
+            <a href="/HKHOP/webgames-store/releases/download/v9.9.9/WebGames.Store_9.9.9_x64-setup.exe">Setup</a>
+            <a href="/HKHOP/webgames-store/archive/refs/tags/v9.9.9.zip">Source</a>
+        "#;
+        let assets = parse_release_assets_html(html, "v9.9.9");
+        assert_eq!(assets.len(), 2);
+        assert_eq!(assets[0].name, "WebGames.Store_9.9.9_amd64.AppImage");
+        assert_eq!(
+            assets[0].browser_download_url,
+            "https://github.com/HKHOP/webgames-store/releases/download/v9.9.9/WebGames.Store_9.9.9_amd64.AppImage"
+        );
+        let picked = pick_asset(&assets).unwrap();
+        if cfg!(target_os = "windows") {
+            assert!(picked.name.ends_with(".exe"));
+        } else if cfg!(target_os = "linux") {
+            assert!(picked.name.ends_with(".AppImage"));
+        }
     }
 }

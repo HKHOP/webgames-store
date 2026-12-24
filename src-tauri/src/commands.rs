@@ -145,7 +145,10 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
 
     if !any_ok {
         return match catalog::cached_response(true) {
-            Ok(response) => Ok(response),
+            Ok(response) => {
+                let _ = games::sync_installed_with_catalog(&response.games);
+                Ok(response)
+            }
             Err(_) => Err(format!("Could not load the catalog: {last_error}")),
         };
     }
@@ -157,6 +160,7 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
         games,
     };
     let _ = catalog::save_cache(&merged, fetched_at).await;
+    let _ = games::sync_installed_with_catalog(&merged.games);
     Ok(CatalogResponse {
         games: merged.games,
         sources,
@@ -170,7 +174,10 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
 /// background.
 #[tauri::command]
 pub fn load_cached_catalog() -> Option<CatalogResponse> {
-    catalog::cached_response(false).ok()
+    catalog::cached_response(false).ok().map(|response| {
+        let _ = games::sync_installed_with_catalog(&response.games);
+        response
+    })
 }
 
 #[tauri::command]

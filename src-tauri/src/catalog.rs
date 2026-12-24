@@ -67,7 +67,7 @@ pub fn save_catalog_urls(sources: &[String]) -> Result<Vec<String>, String> {
     Ok(normalized)
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GameEntry {
     pub id: String,
     pub name: String,

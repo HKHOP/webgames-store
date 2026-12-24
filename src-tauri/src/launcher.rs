@@ -208,12 +208,19 @@ fn prepare_embed_xframe_extension(game_dir: &Path, url: &str) -> Result<PathBuf,
     std::fs::create_dir_all(&ext_dir)
         .map_err(|e| format!("Could not create embed extension folder: {e}"))?;
 
+    let mut host_permissions = vec![
+        format!("{scheme}://{host}/*"),
+        "http://127.0.0.1/*".to_string(),
+    ];
+    if host.contains('.') && !host.contains(':') && host.parse::<std::net::Ipv4Addr>().is_err() {
+        host_permissions.push(format!("{scheme}://*.{host}/*"));
+    }
     let manifest = serde_json::json!({
         "manifest_version": 3,
         "name": "WebGames Store Embed Helper",
         "version": "1.0",
         "permissions": ["declarativeNetRequest"],
-        "host_permissions": [format!("{scheme}://{host}/*")],
+        "host_permissions": host_permissions,
         "declarative_net_request": {
             "rule_resources": [
                 {
@@ -232,7 +239,9 @@ fn prepare_embed_xframe_extension(game_dir: &Path, url: &str) -> Result<PathBuf,
                 "type": "modifyHeaders",
                 "responseHeaders": [
                     { "header": "x-frame-options", "operation": "remove" },
-                    { "header": "content-security-policy", "operation": "remove" }
+                    { "header": "content-security-policy", "operation": "remove" },
+                    { "header": "cross-origin-resource-policy", "operation": "set", "value": "cross-origin" },
+                    { "header": "cross-origin-embedder-policy", "operation": "set", "value": "credentialless" }
                 ]
             },
             "condition": {
@@ -279,13 +288,27 @@ fn spawn_embed_host(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Refresh catalog-owned fields (embed flags, URL, etc.) from the cached
+/// catalog before launching so installed games pick up catalog updates without
+/// being reinstalled.
+fn refresh_entry_from_cache(game: &mut games::InstalledGame) {
+    if let Ok(cached) = crate::catalog::cached_response(false) {
+        if let Some(entry) = cached.games.iter().find(|e| e.id == game.entry.id) {
+            if games::apply_catalog_entry(game, entry) {
+                let _ = games::save_installed(game);
+            }
+        }
+    }
+}
+
 /// Entry point used by the Store UI. Embed games delegate to a detached
 /// `--launch <id>` helper so the localhost iframe wrapper stays alive even if
 /// the Store window is closed, and shuts down when the game window exits.
 pub fn launch_installed_game(id: &str) -> Result<(), String> {
-    let Some(game) = games::find_installed(id)? else {
+    let Some(mut game) = games::find_installed(id)? else {
         return Err(format!("Game '{id}' is not installed."));
     };
+    refresh_entry_from_cache(&mut game);
     if game.entry.embed {
         return spawn_embed_host(id);
     }
@@ -294,9 +317,10 @@ pub fn launch_installed_game(id: &str) -> Result<(), String> {
 
 /// Entry point used by `webgames-store --launch <id>` (CLI and shortcuts).
 pub fn launch_installed_game_cli(id: &str) -> Result<(), String> {
-    let Some(game) = games::find_installed(id)? else {
+    let Some(mut game) = games::find_installed(id)? else {
         return Err(format!("Game '{id}' is not installed."));
     };
+    refresh_entry_from_cache(&mut game);
     launch_game_inner(&game, game.entry.embed)
 }
 
@@ -462,8 +486,7 @@ mod tests {
             util::now_unix()
         ));
         let ext_dir =
-            prepare_embed_xframe_extension(&temp, "https://gta5.wasmarcade.com/?mode=sandbox")
-                .unwrap();
+            prepare_embed_xframe_extension(&temp, "https://wasmarcade.com/gta-5").unwrap();
         let manifest: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(ext_dir.join("manifest.json")).unwrap())
                 .unwrap();
@@ -473,15 +496,36 @@ mod tests {
         assert_eq!(manifest["manifest_version"], 3);
         assert_eq!(
             manifest["host_permissions"],
-            serde_json::json!(["https://gta5.wasmarcade.com/*"])
+            serde_json::json!([
+                "https://wasmarcade.com/*",
+                "http://127.0.0.1/*",
+                "https://*.wasmarcade.com/*"
+            ])
         );
-        assert_eq!(
-            rules[0]["condition"]["urlFilter"],
-            "||gta5.wasmarcade.com^"
-        );
+        assert_eq!(rules[0]["condition"]["urlFilter"], "||wasmarcade.com^");
         assert_eq!(
             rules[0]["condition"]["resourceTypes"],
             serde_json::json!(["sub_frame"])
+        );
+        let headers = rules[0]["action"]["responseHeaders"]
+            .as_array()
+            .unwrap();
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|h| h["header"] == name)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(header("x-frame-options")["operation"], "remove");
+        assert_eq!(header("content-security-policy")["operation"], "remove");
+        assert_eq!(
+            header("cross-origin-embedder-policy")["value"],
+            "credentialless"
+        );
+        assert_eq!(
+            header("cross-origin-resource-policy")["value"],
+            "cross-origin"
         );
         let _ = std::fs::remove_dir_all(&temp);
     }

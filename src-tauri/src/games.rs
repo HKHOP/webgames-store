@@ -48,6 +48,31 @@ pub fn game_dir(game: &InstalledGame) -> Result<PathBuf, String> {
     Ok(util::games_dir()?.join(&game.folder))
 }
 
+/// Refresh the catalog-owned fields of an installed game while preserving its
+/// folder, runtime, and timestamps. Returns true when something changed.
+pub fn apply_catalog_entry(game: &mut InstalledGame, entry: &GameEntry) -> bool {
+    if game.entry == *entry {
+        return false;
+    }
+    game.entry = entry.clone();
+    true
+}
+
+/// Keep installed game metadata in sync with the latest catalog so new launcher
+/// options (embed flags, URLs, etc.) apply without reinstalling.
+pub fn sync_installed_with_catalog(entries: &[GameEntry]) -> Result<usize, String> {
+    let mut updated = 0;
+    for mut game in installed_games()? {
+        if let Some(entry) = entries.iter().find(|e| e.id == game.entry.id) {
+            if apply_catalog_entry(&mut game, entry) {
+                save_installed(&game)?;
+                updated += 1;
+            }
+        }
+    }
+    Ok(updated)
+}
+
 pub fn save_installed(game: &InstalledGame) -> Result<(), String> {
     let dir = game_dir(game)?;
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create game folder: {e}"))?;
@@ -253,5 +278,41 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         assert!(square_icon(&png, "png").is_none());
+    }
+
+    #[test]
+    fn applying_catalog_entry_updates_entry_but_keeps_install_fields() {
+        let entry = GameEntry {
+            id: "gta-5".to_string(),
+            name: "Grand Theft Auto V".to_string(),
+            description: String::new(),
+            url: "https://example.com/game".to_string(),
+            icon: String::new(),
+            app_icon: String::new(),
+            preview: String::new(),
+            block_ads: true,
+            embed: true,
+            embed_sandbox: String::new(),
+            embed_allow: String::new(),
+            embed_referrer_policy: String::new(),
+            embed_ignore_x_frame: false,
+        };
+        let mut game = InstalledGame {
+            entry: entry.clone(),
+            folder: "Grand Theft Auto V".to_string(),
+            runtime_version: "1.0".to_string(),
+            installed_at: 42,
+            last_launched_at: Some(99),
+        };
+        assert!(!apply_catalog_entry(&mut game, &entry));
+
+        let mut updated = entry;
+        updated.embed_ignore_x_frame = true;
+        assert!(apply_catalog_entry(&mut game, &updated));
+        assert!(game.entry.embed_ignore_x_frame);
+        assert_eq!(game.folder, "Grand Theft Auto V");
+        assert_eq!(game.runtime_version, "1.0");
+        assert_eq!(game.installed_at, 42);
+        assert_eq!(game.last_launched_at, Some(99));
     }
 }

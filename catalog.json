@@ -570,7 +570,7 @@
     {
       "id": "gta-5",
       "name": "Grand Theft Auto V",
-      "url": "https://gta5.wasmarcade.com/?mode=sandbox",
+      "url": "https://wasmarcade.com/gta-5",
       "embed": true,
       "embed_sandbox": "allow-scripts allow-same-origin allow-pointer-lock allow-forms",
       "embed_allow": "cross-origin-isolated; fullscreen; autoplay; gamepad; keyboard-map",
