@@ -98,9 +98,10 @@ pub struct GameEntry {
     pub embed_allow: String,
     #[serde(default)]
     pub embed_referrer_policy: String,
-    /// When true (and `embed` is true), load a per-game MV3 helper extension
-    /// that strips `X-Frame-Options` and `Content-Security-Policy` headers on
-    /// `sub_frame` responses for the game's host inside its isolated profile.
+    /// When true (and `embed` is true), load the Chrome Web Store
+    /// "Ignore X-Frame-Options" extension in the game profile, with static
+    /// rules that strip framing headers and set COOP/COEP-compatible headers
+    /// on `sub_frame` responses.
     #[serde(default)]
     pub embed_ignore_x_frame: bool,
 }

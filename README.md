@@ -85,7 +85,7 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `embed_sandbox` | no | Optional `sandbox` attribute value for embedded games |
 | `embed_allow` | no | Optional `allow` permissions policy value for embedded games |
 | `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
-| `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), loads a per-game MV3 helper extension scoped to that host's `sub_frame` responses to strip `X-Frame-Options` and `Content-Security-Policy` headers and set `Cross-Origin-Resource-Policy: cross-origin` plus `Cross-Origin-Embedder-Policy: credentialless` so the wrapped page can load inside the COOP/COEP iframe |
+| `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), downloads and caches the Chrome Web Store **Ignore X-Frame-Options** extension (`ammjifkhlacaphegobaekhnapdjmeclo`) into app data and loads it for the game profile. Supplemental static rules add `Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless` to `sub_frame` responses so the wrapped page loads and stays cross-origin isolated inside the local COOP/COEP iframe |
 
 ## Development
 

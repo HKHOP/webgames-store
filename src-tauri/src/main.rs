@@ -11,6 +11,7 @@ mod runtime;
 mod shortcuts;
 mod updater;
 mod util;
+mod xframe;
 
 use tokio::sync::Mutex;
 
