@@ -24,13 +24,13 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 - **Discord Rich Presence**: while a game is running, the launcher shows it as your Discord activity with the catalog's game artwork (icon or preview cover) and clears it when the game window closes. Works whenever a local Discord client is running; if Discord is closed, games launch normally without presence.
 - **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
   - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall, using the game page's PWA or favicon icon
-  - The game window's Wayland app id matches its desktop entry, so the game icon is also used in the titlebar and taskbar
+  - The game window's app id/class matches its desktop entry, so the game icon is also used in the titlebar and taskbar
   - Shortcuts invoke `webgames-store` from `PATH` rather than embedding the app's location; the app/installer registers the command, so moving the app does not break shortcuts
 - **Isolated game data**: each game has its own `profile/` folder passed as Chromium's `--user-data-dir`
 - **WebGPU + discrete GPU**:
   - Launches games with WebGPU and GPU rasterization enabled (`--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`, `--enable-gpu-rasterization`, `--force-high-performance-gpu`)
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
-  - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics (native Wayland rendering is kept; Vulkan UI compositing is not forced because Chrome's Wayland backend rejects it and shows a black window)
+  - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics; game windows run through XWayland (`--ozone-platform=x11`) with Vulkan enabled so WebGPU works on hybrid Intel/NVIDIA Wayland desktops (Chrome's native Wayland Vulkan/shared-image path fails across GPUs and leaves WebGPU canvases black)
 - **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management
 - **Running-game detection**: the store scans system processes for each installed game's own Chromium runtime/profile on Linux and Windows. While a game is running, its Play button becomes **Close game** (even after closing and reopening the store, or launching from a desktop/Start Menu shortcut), and launching the same game again is refused until it is closed.
 - **Updater**: Settings checks GitHub releases for a newer version (and a check runs quietly on startup, showing a notification when one is available). On Linux it downloads the new AppImage, starts it, and exits so the new version takes over; on Windows it runs the NSIS installer silently and reopens the app.
