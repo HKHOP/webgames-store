@@ -52,8 +52,7 @@ pub fn save_installed(game: &InstalledGame) -> Result<(), String> {
     let dir = game_dir(game)?;
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create game folder: {e}"))?;
     let data = serde_json::to_vec_pretty(game).map_err(|e| e.to_string())?;
-    fs::write(dir.join("game.json"), data)
-        .map_err(|e| format!("Could not save game metadata: {e}"))
+    fs::write(dir.join("game.json"), data).map_err(|e| format!("Could not save game metadata: {e}"))
 }
 
 pub fn unique_folder_for(entry: &GameEntry) -> Result<String, String> {
@@ -237,11 +236,8 @@ mod tests {
             image::Rgba([10, 20, 30, 255]),
         ));
         let mut png = Vec::new();
-        wide.write_to(
-            &mut std::io::Cursor::new(&mut png),
-            image::ImageFormat::Png,
-        )
-        .unwrap();
+        wide.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
         let (squared, extension) = square_icon(&png, "png").unwrap();
         assert_eq!(extension, "png");
         let squared = image::load_from_memory(&squared).unwrap();
@@ -254,10 +250,7 @@ mod tests {
         ));
         let mut png = Vec::new();
         square
-            .write_to(
-                &mut std::io::Cursor::new(&mut png),
-                image::ImageFormat::Png,
-            )
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         assert!(square_icon(&png, "png").is_none());
     }

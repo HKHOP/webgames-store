@@ -48,14 +48,16 @@ fn write_if_changed(path: &Path, content: &[u8]) -> Result<bool, String> {
         }
     }
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     }
     let tmp = path.with_extension("tmp-wgs");
     fs::write(&tmp, content).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
     if let Err(err) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         // Windows rename cannot replace an existing file; fall back to direct write.
-        fs::write(path, content).map_err(|e| format!("Could not write {}: {err} ({e})", path.display()))?;
+        fs::write(path, content)
+            .map_err(|e| format!("Could not write {}: {err} ({e})", path.display()))?;
     }
     Ok(true)
 }
@@ -100,8 +102,7 @@ fn install_appimage(home: &Path, running: &Path) -> Result<PathBuf, String> {
     if same_file {
         return Ok(installed);
     }
-    fs::create_dir_all(&dir)
-        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let tmp = dir.join(".WebGames_Store.AppImage.tmp-wgs");
     fs::copy(running, &tmp)
         .map_err(|e| format!("Could not copy AppImage to {}: {e}", tmp.display()))?;
@@ -147,7 +148,8 @@ fn ensure_local_bin_in_path(home: &Path, local_bin: &Path) {
 
 #[cfg(target_os = "linux")]
 fn register_linux() -> Result<(), String> {
-    let home = dirs::home_dir().ok_or_else(|| "Could not determine the home directory".to_string())?;
+    let home =
+        dirs::home_dir().ok_or_else(|| "Could not determine the home directory".to_string())?;
     let exe = std::env::current_exe()
         .map_err(|e| format!("Could not determine the application executable: {e}"))?;
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
@@ -221,7 +223,9 @@ fn register_linux() -> Result<(), String> {
     if fs::remove_file(desktop_dir.join("webgames-store.desktop")).is_ok() {
         changed = true;
     }
-    for size in ["16x16", "24x24", "32x32", "48x48", "64x64", "128x128", "256x256", "512x512"] {
+    for size in [
+        "16x16", "24x24", "32x32", "48x48", "64x64", "128x128", "256x256", "512x512",
+    ] {
         if fs::remove_file(hicolor.join(size).join("apps").join("webgames-store.png")).is_ok() {
             changed = true;
         }
@@ -289,7 +293,10 @@ fn register_windows() -> Result<(), String> {
         .join("Microsoft")
         .join("WindowsApps");
     let shim_path = shim_dir.join("webgames-store.cmd");
-    let shim = format!("@echo off\r\nrem {SHIM_MARKER}\r\n\"{}\" %*\r\n", exe.to_string_lossy());
+    let shim = format!(
+        "@echo off\r\nrem {SHIM_MARKER}\r\n\"{}\" %*\r\n",
+        exe.to_string_lossy()
+    );
     write_if_changed(&shim_path, shim.as_bytes())?;
     Ok(())
 }

@@ -95,8 +95,7 @@ fn write_linux_desktop(
     icon: Option<&Path>,
 ) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Could not create shortcut folder: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Could not create shortcut folder: {e}"))?;
     }
     let comment = if game.entry.description.trim().is_empty() {
         format!("Play {} in WebGames Store", game.entry.name)
@@ -186,8 +185,7 @@ fn create_lnk(
     description: &str,
 ) -> Result<(), String> {
     if let Some(parent) = link.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Could not create shortcut folder: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Could not create shortcut folder: {e}"))?;
     }
     // Launch through `cmd.exe /c webgames-store ...` so the shortcut relies on
     // the registered `webgames-store` PATH command instead of embedding the
@@ -246,7 +244,12 @@ fn create_windows_shortcuts(
     let workdir = exe.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
     let args = format!("--launch \"{}\"", game.entry.id);
     let icon_location = match icon {
-        Some(p) if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("ico")).unwrap_or(false) => {
+        Some(p)
+            if p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("ico"))
+                .unwrap_or(false) =>
+        {
             format!("{},0", p.to_string_lossy())
         }
         _ => format!("{},0", exe.to_string_lossy()),

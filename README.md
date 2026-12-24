@@ -19,6 +19,8 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Each game folder gets its own hard-linked copy (`games/<Game Name>/runtime/`) so it is self-contained while sharing disk space with the cache
   - Automatically updated to the latest Stable version when a newer one is available (games are relinked and old cached versions are cleaned up)
   - Cache size can be inspected and cleaned from Settings
+- **Per-game ad blocking**: catalog entries can opt out with `"block_ads": false`; games with blocking enabled load the MV3 uBlock Origin Lite extension from the app data extension folder
+- **uBlock Origin Lite**: the official Chromium MV3 build is bundled with the app, unpacked into app data on first game launch, and refreshed when the app ships a newer extension version. Its default enabled rulesets block common ads and trackers. The extension is GPL-3.0; its license and upstream source revisions are included under `src-tauri/resources/`.
 - **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
   - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall, using the game page's PWA or favicon icon
   - The game window's Wayland app id matches its desktop entry, so the game icon is also used in the titlebar and taskbar
@@ -63,7 +65,8 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
     {
       "id": "2048",
       "name": "2048",
-      "url": "https://play2048.co/"
+      "url": "https://play2048.co/",
+      "block_ads": true
     }
   ]
 }
@@ -77,6 +80,7 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `description` | no | Fallback description used only if the game page has none |
 | `icon` | no | Manual `http(s)` icon override, always used when set. Otherwise the page's PWA icon or favicon is used |
 | `preview` | no | Fallback `http(s)` cover image URL; normally supplied by the game page's link preview |
+| `block_ads` | no | Defaults to `true`; set to `false` for games that require ads or detect ad blockers |
 
 ## Development
 

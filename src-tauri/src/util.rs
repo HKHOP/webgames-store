@@ -72,7 +72,9 @@ pub fn sanitize_filename(input: &str) -> String {
     }
     if s.chars().count() > 80 {
         s = s.chars().take(80).collect::<String>();
-        s = s.trim_end_matches(|c: char| c == '.' || c == ' ').to_string();
+        s = s
+            .trim_end_matches(|c: char| c == '.' || c == ' ')
+            .to_string();
     }
     if s.is_empty() {
         s = "game".to_string();
@@ -151,7 +153,12 @@ pub fn log_launch_error(game_id: &str, message: &str) {
         return;
     };
     let _ = fs::create_dir_all(&dir);
-    let line = format!("[{}] launch '{}' failed: {}\n", now_unix(), game_id, message);
+    let line = format!(
+        "[{}] launch '{}' failed: {}\n",
+        now_unix(),
+        game_id,
+        message
+    );
     let path = dir.join("launcher.log");
     if let Ok(mut existing) = fs::read_to_string(&path) {
         if existing.len() > 64 * 1024 {

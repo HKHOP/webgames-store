@@ -4,32 +4,38 @@
     {
       "id": "2048",
       "name": "2048",
-      "url": "https://play2048.co/"
+      "url": "https://play2048.co/",
+      "block_ads": true
     },
     {
       "id": "hexgl",
       "name": "HexGL",
-      "url": "https://hexgl.bkcore.com/play/"
+      "url": "https://hexgl.bkcore.com/play/",
+      "block_ads": true
     },
     {
       "id": "krunker",
       "name": "Krunker.io",
-      "url": "https://krunker.io/"
+      "url": "https://krunker.io/",
+      "block_ads": true
     },
     {
       "id": "slither",
       "name": "Slither.io",
-      "url": "https://slither.io/"
+      "url": "https://slither.io/",
+      "block_ads": true
     },
     {
       "id": "a-dark-room",
       "name": "A Dark Room",
-      "url": "https://adarkroom.doublespeakgames.com/"
+      "url": "https://adarkroom.doublespeakgames.com/",
+      "block_ads": true
     },
     {
       "id": "fluid-simulation",
       "name": "WebGL Fluid Simulation",
-      "url": "https://paveldogreat.github.io/WebGL-Fluid-Simulation/"
+      "url": "https://paveldogreat.github.io/WebGL-Fluid-Simulation/",
+      "block_ads": true
     },
     {
       "id": "bendy-and-the-ink-machine",
@@ -37,7 +43,8 @@
       "description": "Web port on wasm.rip by crackers & slqnt.",
       "url": "https://wasm.rip/files/BATIM/index.html",
       "preview": "https://wasm.rip/img/batim.png",
-      "icon": "https://wasm.rip/img/batim.png"
+      "icon": "https://wasm.rip/img/batim.png",
+      "block_ads": true
     },
     {
       "id": "miside",
@@ -45,7 +52,8 @@
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/miside/miside.html",
       "preview": "https://wasm.rip/img/miside.jpg",
-      "icon": "https://wasm.rip/img/miside.jpg"
+      "icon": "https://wasm.rip/img/miside.jpg",
+      "block_ads": true
     },
     {
       "id": "baldi-s-basics-birthday-bash",
@@ -53,7 +61,8 @@
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/birthdaybash/index.html",
       "preview": "https://wasm.rip/img/bdaybash.png",
-      "icon": "https://wasm.rip/img/bdaybash.png"
+      "icon": "https://wasm.rip/img/bdaybash.png",
+      "block_ads": true
     },
     {
       "id": "boil-noodles-at-night",
@@ -61,7 +70,8 @@
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/boilnoodles/index.html",
       "preview": "https://wasm.rip/img/noodle.png",
-      "icon": "https://wasm.rip/img/noodle.png"
+      "icon": "https://wasm.rip/img/noodle.png",
+      "block_ads": true
     },
     {
       "id": "cuphead",
@@ -69,7 +79,8 @@
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/cuphead/index.html",
       "preview": "https://wasm.rip/img/cuphead.png",
-      "icon": "https://wasm.rip/img/cuphead.png"
+      "icon": "https://wasm.rip/img/cuphead.png",
+      "block_ads": true
     },
     {
       "id": "cheese-rolling",
@@ -77,7 +88,8 @@
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/cheese-rolling/index.html",
       "preview": "https://wasm.rip/img/cheeserolling.png",
-      "icon": "https://wasm.rip/img/cheeserolling.png"
+      "icon": "https://wasm.rip/img/cheeserolling.png",
+      "block_ads": true
     },
     {
       "id": "brotato-paws-n-claws",
@@ -85,7 +97,8 @@
       "description": "Web port on wasm.rip by dude.",
       "url": "https://wasm.rip/files/bpac/index.html",
       "preview": "https://wasm.rip/img/bpac.png",
-      "icon": "https://wasm.rip/img/bpac.png"
+      "icon": "https://wasm.rip/img/bpac.png",
+      "block_ads": true
     },
     {
       "id": "one-shot-world-machine-edition",
@@ -93,7 +106,8 @@
       "description": "Web port on wasm.rip by shayder.",
       "url": "https://wasm.rip/files/oneshot-wme/index.html",
       "preview": "https://wasm.rip/img/oneshot.jpg",
-      "icon": "https://wasm.rip/img/oneshot.jpg"
+      "icon": "https://wasm.rip/img/oneshot.jpg",
+      "block_ads": true
     },
     {
       "id": "helltaker",
@@ -101,7 +115,8 @@
       "description": "Web port on wasm.rip by shxyder.",
       "url": "https://wasm.rip/files/Helltaker/helltaker.html",
       "preview": "https://wasm.rip/img/helltaker.png",
-      "icon": "https://wasm.rip/img/helltaker.png"
+      "icon": "https://wasm.rip/img/helltaker.png",
+      "block_ads": true
     },
     {
       "id": "stardew-valley",
@@ -109,7 +124,8 @@
       "description": "Web port on wasm.rip by cirsius.",
       "url": "https://wasm.rip/files/stardewvalley/index.html",
       "preview": "https://wasm.rip/img/star.jpg",
-      "icon": "https://wasm.rip/img/star.jpg"
+      "icon": "https://wasm.rip/img/star.jpg",
+      "block_ads": true
     },
     {
       "id": "dice-a-million",
@@ -117,7 +133,8 @@
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/diceAmillion/diceamillion.html",
       "preview": "https://wasm.rip/img/diceamillion.png",
-      "icon": "https://wasm.rip/img/diceamillion.png"
+      "icon": "https://wasm.rip/img/diceamillion.png",
+      "block_ads": true
     },
     {
       "id": "the-man-from-the-window-2",
@@ -125,7 +142,8 @@
       "description": "Web port on wasm.rip by dude.",
       "url": "https://wasm.rip/files/MFDW2/index.html",
       "preview": "https://wasm.rip/img/The_Man_from_the_Window_2_29.webp",
-      "icon": "https://wasm.rip/img/The_Man_from_the_Window_2_29.webp"
+      "icon": "https://wasm.rip/img/The_Man_from_the_Window_2_29.webp",
+      "block_ads": true
     },
     {
       "id": "fez",
@@ -133,7 +151,8 @@
       "description": "Web port on wasm.rip by gurtmuncher.",
       "url": "https://wasm.rip/files/FEZ/fez.html",
       "preview": "https://wasm.rip/img/FEZ.png",
-      "icon": "https://wasm.rip/img/FEZ.png"
+      "icon": "https://wasm.rip/img/FEZ.png",
+      "block_ads": true
     },
     {
       "id": "beatblock",
@@ -141,7 +160,8 @@
       "description": "Web port on wasm.rip by sunsuke.",
       "url": "https://wasm.rip/files/beatblock/index.html",
       "preview": "https://wasm.rip/img/beatblock.jpg",
-      "icon": "https://wasm.rip/img/beatblock.jpg"
+      "icon": "https://wasm.rip/img/beatblock.jpg",
+      "block_ads": true
     },
     {
       "id": "azahar",
@@ -149,7 +169,8 @@
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/Azahar/index.html",
       "preview": "https://wasm.rip/img/aza.png",
-      "icon": "https://wasm.rip/img/aza.png"
+      "icon": "https://wasm.rip/img/aza.png",
+      "block_ads": true
     },
     {
       "id": "happy-room",
@@ -157,7 +178,8 @@
       "description": "Web port on wasm.rip by gurtmuncher.",
       "url": "https://wasm.rip/files/happy-room/index.html",
       "preview": "https://wasm.rip/img/happy-room.png",
-      "icon": "https://wasm.rip/img/happy-room.png"
+      "icon": "https://wasm.rip/img/happy-room.png",
+      "block_ads": true
     },
     {
       "id": "inscryption",
@@ -165,7 +187,8 @@
       "description": "Web port on wasm.rip by reeyuki.",
       "url": "https://wasm.rip/files/inscryption/index.html",
       "preview": "https://wasm.rip/img/insc.png",
-      "icon": "https://wasm.rip/img/insc.png"
+      "icon": "https://wasm.rip/img/insc.png",
+      "block_ads": true
     },
     {
       "id": "lobotomy-corporation",
@@ -173,7 +196,8 @@
       "description": "Web port on wasm.rip by reeyuki.",
       "url": "https://wasm.rip/files/lob-corp/index.html",
       "preview": "https://wasm.rip/img/lob-corp.png",
-      "icon": "https://wasm.rip/img/lob-corp.png"
+      "icon": "https://wasm.rip/img/lob-corp.png",
+      "block_ads": true
     },
     {
       "id": "ages-of-conflict",
@@ -181,7 +205,8 @@
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/aoc/index.html",
       "preview": "https://wasm.rip/img/aoc.png",
-      "icon": "https://wasm.rip/img/aoc.png"
+      "icon": "https://wasm.rip/img/aoc.png",
+      "block_ads": true
     },
     {
       "id": "while-true-learn",
@@ -189,7 +214,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/wtl/index.html",
       "preview": "https://wasm.rip/img/wtl.png",
-      "icon": "https://wasm.rip/img/wtl.png"
+      "icon": "https://wasm.rip/img/wtl.png",
+      "block_ads": true
     },
     {
       "id": "plauge-inc",
@@ -197,7 +223,8 @@
       "description": "Web port on wasm.rip by reeyuki.",
       "url": "https://wasm.rip/files/plauge/index.html",
       "preview": "https://wasm.rip/img/plauge.png",
-      "icon": "https://wasm.rip/img/plauge.png"
+      "icon": "https://wasm.rip/img/plauge.png",
+      "block_ads": true
     },
     {
       "id": "granny-3",
@@ -205,7 +232,8 @@
       "description": "Web port on wasm.rip by crax.",
       "url": "https://wasm.rip/files/granny/granny3.html",
       "preview": "https://wasm.rip/img/granny3.png",
-      "icon": "https://wasm.rip/img/granny3.png"
+      "icon": "https://wasm.rip/img/granny3.png",
+      "block_ads": true
     },
     {
       "id": "peak",
@@ -213,7 +241,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/peak/PEAK.html",
       "preview": "https://wasm.rip/img/peak.png",
-      "icon": "https://wasm.rip/img/peak.png"
+      "icon": "https://wasm.rip/img/peak.png",
+      "block_ads": true
     },
     {
       "id": "among-us",
@@ -221,7 +250,8 @@
       "description": "Web port on wasm.rip.",
       "url": "https://wasm.rip/files/amongus/index.html",
       "preview": "https://wasm.rip/img/amongus.webp",
-      "icon": "https://wasm.rip/img/amongus.webp"
+      "icon": "https://wasm.rip/img/amongus.webp",
+      "block_ads": true
     },
     {
       "id": "gta-3",
@@ -229,7 +259,8 @@
       "description": "Web port on wasm.rip by shxyder.",
       "url": "https://wasm.rip/files/gta3/index.html",
       "preview": "https://wasm.rip/img/gta3.png",
-      "icon": "https://wasm.rip/img/gta3.png"
+      "icon": "https://wasm.rip/img/gta3.png",
+      "block_ads": true
     },
     {
       "id": "scp-containment-breach",
@@ -237,7 +268,8 @@
       "description": "Web port on wasm.rip by q8j.",
       "url": "https://wasm.rip/files/scp/index.html",
       "preview": "https://wasm.rip/img/scp.png",
-      "icon": "https://wasm.rip/img/scp.png"
+      "icon": "https://wasm.rip/img/scp.png",
+      "block_ads": true
     },
     {
       "id": "clustertruck",
@@ -245,7 +277,8 @@
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/ClusterTruck/clustertruck.html",
       "preview": "https://wasm.rip/img/ClusterTruck.png",
-      "icon": "https://wasm.rip/img/ClusterTruck.png"
+      "icon": "https://wasm.rip/img/ClusterTruck.png",
+      "block_ads": true
     },
     {
       "id": "how-to-fish",
@@ -253,7 +286,8 @@
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/HowToFish/HowToFish.html",
       "preview": "https://wasm.rip/img/fish.png",
-      "icon": "https://wasm.rip/img/fish.png"
+      "icon": "https://wasm.rip/img/fish.png",
+      "block_ads": true
     },
     {
       "id": "global-strike-cs-1-6",
@@ -261,7 +295,8 @@
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/gstrike/index.html",
       "preview": "https://wasm.rip/img/cstrike.jpg",
-      "icon": "https://wasm.rip/img/cstrike.jpg"
+      "icon": "https://wasm.rip/img/cstrike.jpg",
+      "block_ads": true
     },
     {
       "id": "lethal-company",
@@ -269,7 +304,8 @@
       "description": "Web port on wasm.rip by crax.",
       "url": "https://wasm.rip/files/lethal/index.html",
       "preview": "https://wasm.rip/img/lethal.jpg",
-      "icon": "https://wasm.rip/img/lethal.jpg"
+      "icon": "https://wasm.rip/img/lethal.jpg",
+      "block_ads": true
     },
     {
       "id": "crashout-crew",
@@ -277,7 +313,8 @@
       "description": "Web port on wasm.rip by x8r.",
       "url": "https://wasm.rip/files/cc/index.html",
       "preview": "https://wasm.rip/img/cc.jpg",
-      "icon": "https://wasm.rip/img/cc.jpg"
+      "icon": "https://wasm.rip/img/cc.jpg",
+      "block_ads": true
     },
     {
       "id": "rimworld",
@@ -285,7 +322,8 @@
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/rimworld/index.html",
       "preview": "https://wasm.rip/img/rim.png",
-      "icon": "https://wasm.rip/img/rim.png"
+      "icon": "https://wasm.rip/img/rim.png",
+      "block_ads": true
     },
     {
       "id": "the-message-from-deep-space",
@@ -293,7 +331,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/TMFDS/index.html",
       "preview": "https://wasm.rip/img/tmfds.jpg",
-      "icon": "https://wasm.rip/img/tmfds.jpg"
+      "icon": "https://wasm.rip/img/tmfds.jpg",
+      "block_ads": true
     },
     {
       "id": "dude-stop",
@@ -301,7 +340,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/dudestop/index.html",
       "preview": "https://wasm.rip/img/dudestop.webp",
-      "icon": "https://wasm.rip/img/dudestop.webp"
+      "icon": "https://wasm.rip/img/dudestop.webp",
+      "block_ads": true
     },
     {
       "id": "kerbal-space-program",
@@ -309,7 +349,8 @@
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://ksp.ishotupa.school/",
       "preview": "https://wasm.rip/img/ksp.jpg",
-      "icon": "https://wasm.rip/img/ksp.jpg"
+      "icon": "https://wasm.rip/img/ksp.jpg",
+      "block_ads": true
     },
     {
       "id": "hill-climb-racing",
@@ -317,7 +358,8 @@
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/hcr/index.html",
       "preview": "https://wasm.rip/img/hcr.png",
-      "icon": "https://wasm.rip/img/hcr.png"
+      "icon": "https://wasm.rip/img/hcr.png",
+      "block_ads": true
     },
     {
       "id": "toasterball",
@@ -325,7 +367,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/toasterball/index.html",
       "preview": "https://wasm.rip/img/toasterball.png",
-      "icon": "https://wasm.rip/img/toasterball.png"
+      "icon": "https://wasm.rip/img/toasterball.png",
+      "block_ads": true
     },
     {
       "id": "superflight",
@@ -333,7 +376,8 @@
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/superflight/index.html",
       "preview": "https://wasm.rip/img/superflight.png",
-      "icon": "https://wasm.rip/img/superflight.png"
+      "icon": "https://wasm.rip/img/superflight.png",
+      "block_ads": true
     },
     {
       "id": "keep-talking-and-nobody-explodes",
@@ -341,7 +385,8 @@
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/ktane/index.html",
       "preview": "https://wasm.rip/img/ktane.png",
-      "icon": "https://wasm.rip/img/ktane.png"
+      "icon": "https://wasm.rip/img/ktane.png",
+      "block_ads": true
     },
     {
       "id": "horsey-game",
@@ -349,7 +394,8 @@
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://woahhcrackers.github.io/HorseyGameWeb",
       "preview": "https://wasm.rip/img/horsey.jpg",
-      "icon": "https://wasm.rip/img/horsey.jpg"
+      "icon": "https://wasm.rip/img/horsey.jpg",
+      "block_ads": true
     },
     {
       "id": "there-is-no-game-wrong-dimension",
@@ -357,7 +403,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/ting-wd/index.html",
       "preview": "https://wasm.rip/img/ting-wd.jpg",
-      "icon": "https://wasm.rip/img/ting-wd.jpg"
+      "icon": "https://wasm.rip/img/ting-wd.jpg",
+      "block_ads": true
     },
     {
       "id": "papers-please",
@@ -365,7 +412,8 @@
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/papersplease/index.html",
       "preview": "https://wasm.rip/img/papersplease.jpg",
-      "icon": "https://wasm.rip/img/papersplease.jpg"
+      "icon": "https://wasm.rip/img/papersplease.jpg",
+      "block_ads": true
     },
     {
       "id": "meccha-chameleon",
@@ -373,7 +421,8 @@
       "description": "Web port on wasm.rip by crax.",
       "url": "https://wasm.rip/files/meccha-chameleon/index.html",
       "preview": "https://wasm.rip/img/meccha-chameleon.webp",
-      "icon": "https://wasm.rip/img/meccha-chameleon.webp"
+      "icon": "https://wasm.rip/img/meccha-chameleon.webp",
+      "block_ads": true
     },
     {
       "id": "bloons-td-6",
@@ -381,7 +430,8 @@
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/btd6/index.html",
       "preview": "https://wasm.rip/img/btd6.jpg",
-      "icon": "https://wasm.rip/img/btd6.jpg"
+      "icon": "https://wasm.rip/img/btd6.jpg",
+      "block_ads": true
     },
     {
       "id": "the-stanley-parable-ultra-deluxe",
@@ -389,7 +439,8 @@
       "description": "Web port on wasm.rip by apollo.",
       "url": "https://wasm.rip/files/stanley/index.html",
       "preview": "https://wasm.rip/img/stanley.jpg",
-      "icon": "https://wasm.rip/img/stanley.jpg"
+      "icon": "https://wasm.rip/img/stanley.jpg",
+      "block_ads": true
     },
     {
       "id": "please-don-t-touch-anything-3d",
@@ -397,7 +448,8 @@
       "description": "Web port on wasm.rip by apollo.",
       "url": "https://wasm.rip/files/pdta3d/index.html",
       "preview": "https://wasm.rip/img/pdta3d.jpg",
-      "icon": "https://wasm.rip/img/pdta3d.jpg"
+      "icon": "https://wasm.rip/img/pdta3d.jpg",
+      "block_ads": true
     },
     {
       "id": "mouthwashing",
@@ -405,7 +457,8 @@
       "description": "Web port on wasm.rip by apollo.",
       "url": "https://wasm.rip/files/mouthwashing/index.html",
       "preview": "https://wasm.rip/img/mouthwashing.jpg",
-      "icon": "https://wasm.rip/img/mouthwashing.jpg"
+      "icon": "https://wasm.rip/img/mouthwashing.jpg",
+      "block_ads": true
     },
     {
       "id": "rocket-league",
@@ -413,12 +466,14 @@
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/rocketleague/index.html",
       "preview": "https://wasm.rip/img/rocketleague.jpg",
-      "icon": "https://cdn.jsdelivr.net/gh/squidward5/rl-webport@favicon-v1/favicon.ico"
+      "icon": "https://cdn.jsdelivr.net/gh/squidward5/rl-webport@favicon-v1/favicon.ico",
+      "block_ads": true
     },
     {
       "id": "eaglercraft",
       "name": "EaglerCraft",
-      "url": "https://eaglercraft.com/play"
+      "url": "https://eaglercraft.com/play",
+      "block_ads": true
     }
   ]
 }

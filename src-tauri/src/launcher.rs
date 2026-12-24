@@ -96,6 +96,18 @@ pub fn launch_installed_game(id: &str) -> Result<(), String> {
     let mut cmd = Command::new(&exe);
     cmd.arg(format!("--app={}", game.entry.url));
     cmd.arg(format!("--user-data-dir={}", profile.to_string_lossy()));
+    if game.entry.block_ads {
+        match crate::adblock::ensure_installed() {
+            Ok(Some(extension)) => {
+                cmd.arg(format!("--load-extension={}", extension.to_string_lossy()));
+            }
+            Ok(None) => util::log_launch_error(
+                id,
+                "Ad blocking is enabled for this game, but the bundled uBlock Origin Lite files are unavailable.",
+            ),
+            Err(err) => util::log_launch_error(id, &format!("Could not prepare uBlock Origin Lite: {err}")),
+        }
+    }
     cmd.arg("--no-first-run");
     cmd.arg("--no-default-browser-check");
     cmd.arg("--disable-features=Translate,MediaRouter,OptimizationHints");

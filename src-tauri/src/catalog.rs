@@ -47,7 +47,9 @@ fn normalize_sources(sources: &[String]) -> Result<Vec<String>, String> {
             continue;
         }
         if !valid_source(source) {
-            return Err(format!("Catalog link must start with http:// or https://: {source}"));
+            return Err(format!(
+                "Catalog link must start with http:// or https://: {source}"
+            ));
         }
         if !normalized.iter().any(|s| s == source) {
             normalized.push(source.to_string());
@@ -81,6 +83,14 @@ pub struct GameEntry {
     pub app_icon: String,
     #[serde(default)]
     pub preview: String,
+    /// Load the bundled MV3 ad blocker for this game. Defaults to enabled so
+    /// older catalog entries also get ad blocking once the extension is present.
+    #[serde(default = "default_block_ads")]
+    pub block_ads: bool,
+}
+
+fn default_block_ads() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -332,6 +342,7 @@ mod tests {
             icon: String::new(),
             app_icon: String::new(),
             preview: String::new(),
+            block_ads: true,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -346,6 +357,7 @@ mod tests {
             icon: "https://example.com/icon.png".to_string(),
             app_icon: "https://example.com/favicon.png".to_string(),
             preview: "https://example.com/preview.png".to_string(),
+            block_ads: false,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -379,6 +391,7 @@ mod tests {
             icon: "not-a-url".to_string(),
             app_icon: String::new(),
             preview: String::new(),
+            block_ads: true,
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();

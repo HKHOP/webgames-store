@@ -30,7 +30,13 @@ pub struct RuntimeStatus {
     pub platform: String,
 }
 
-fn emit_error_progress(app: &AppHandle, kind: &str, game_id: Option<&str>, version: Option<&str>, message: &str) {
+fn emit_error_progress(
+    app: &AppHandle,
+    kind: &str,
+    game_id: Option<&str>,
+    version: Option<&str>,
+    message: &str,
+) {
     runtime::emit_progress(
         app,
         ProgressEvent {
@@ -189,13 +195,16 @@ pub async fn install_game(
     game_id: String,
 ) -> Result<InstalledGame, String> {
     let _guard = state.op_lock.lock().await;
-    let entry: GameEntry = catalog::find_cached_game(&game_id)?
-        .ok_or_else(|| format!("Game '{game_id}' was not found in the catalog. Refresh the catalog and try again."))?;
+    let entry: GameEntry = catalog::find_cached_game(&game_id)?.ok_or_else(|| {
+        format!("Game '{game_id}' was not found in the catalog. Refresh the catalog and try again.")
+    })?;
     let client = util::http_client();
     let existing = games::find_installed(&game_id)?;
     let source = runtime::resolve_runtime_source(&client).await?;
 
-    if let Err(err) = runtime::ensure_cached(Some(&app), &client, &source, "install", Some(&game_id)).await {
+    if let Err(err) =
+        runtime::ensure_cached(Some(&app), &client, &source, "install", Some(&game_id)).await
+    {
         emit_error_progress(&app, "install", Some(&game_id), Some(&source.version), &err);
         return Err(err);
     }
@@ -233,7 +242,10 @@ pub async fn install_game(
         entry: entry.clone(),
         folder,
         runtime_version: source.version.clone(),
-        installed_at: existing.as_ref().map(|g| g.installed_at).unwrap_or_else(util::now_unix),
+        installed_at: existing
+            .as_ref()
+            .map(|g| g.installed_at)
+            .unwrap_or_else(util::now_unix),
         last_launched_at: existing.as_ref().and_then(|g| g.last_launched_at),
     };
     games::save_installed(&installed)?;
@@ -270,10 +282,7 @@ pub async fn install_game(
 }
 
 #[tauri::command]
-pub async fn uninstall_game(
-    state: State<'_, AppState>,
-    game_id: String,
-) -> Result<(), String> {
+pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Result<(), String> {
     let _guard = state.op_lock.lock().await;
     let game = games::find_installed(&game_id)?
         .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
@@ -380,11 +389,7 @@ pub async fn update_runtimes(
 }
 
 fn validate_version_name(version: &str) -> Result<(), String> {
-    if version.is_empty()
-        || !version
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == '.')
-    {
+    if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err("Invalid runtime version.".to_string());
     }
     Ok(())
@@ -410,8 +415,7 @@ pub async fn remove_runtime_version(
     }
     let dir = runtime::cached_version_dir(&version)?;
     if dir.is_dir() {
-        fs::remove_dir_all(&dir)
-            .map_err(|e| format!("Could not remove cached runtime: {e}"))?;
+        fs::remove_dir_all(&dir).map_err(|e| format!("Could not remove cached runtime: {e}"))?;
     }
     Ok(())
 }

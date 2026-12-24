@@ -7,8 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
-const RELEASES_API: &str =
-    "https://api.github.com/repos/HKHOP/webgames-store/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/HKHOP/webgames-store/releases/latest";
 
 #[derive(Deserialize)]
 struct Release {
@@ -79,8 +78,10 @@ fn is_platform_installer(name: &str) -> bool {
 }
 
 fn pick_asset(assets: &[ReleaseAsset]) -> Option<ReleaseAsset> {
-    let mut candidates: Vec<&ReleaseAsset> =
-        assets.iter().filter(|a| is_platform_installer(&a.name)).collect();
+    let mut candidates: Vec<&ReleaseAsset> = assets
+        .iter()
+        .filter(|a| is_platform_installer(&a.name))
+        .collect();
     // Prefer the NSIS setup executable when a release also ships other .exe files.
     candidates.sort_by_key(|a| !a.name.to_ascii_lowercase().contains("setup"));
     candidates.first().map(|a| (*a).clone())

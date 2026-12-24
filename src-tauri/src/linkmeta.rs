@@ -227,7 +227,11 @@ fn parse_manifest_icon(manifest: &serde_json::Value, manifest_url: &str) -> Stri
             .and_then(|sizes| sizes.as_str())
             .unwrap_or_default();
         let score = manifest_icon_score(&kind, &purpose, sizes);
-        if best.as_ref().map(|(best_score, _)| score > *best_score).unwrap_or(true) {
+        if best
+            .as_ref()
+            .map(|(best_score, _)| score > *best_score)
+            .unwrap_or(true)
+        {
             best = Some((score, resolved));
         }
     }
@@ -762,7 +766,10 @@ mod tests {
             </head>
         "#;
         let meta = parse_metadata(html, "https://game.example.com/play/");
-        assert_eq!(meta.manifest, "https://game.example.com/app/site.webmanifest");
+        assert_eq!(
+            meta.manifest,
+            "https://game.example.com/app/site.webmanifest"
+        );
         assert_eq!(meta.favicon, "https://game.example.com/favicon.png");
     }
 

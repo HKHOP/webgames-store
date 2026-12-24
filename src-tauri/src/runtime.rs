@@ -286,7 +286,8 @@ fn extract_runtime_zip(zip_path: &Path, extract_dir: &Path, exe_rel: &str) -> Re
     fs::create_dir_all(extract_dir)
         .map_err(|e| format!("Could not create extraction folder: {e}"))?;
 
-    let file = fs::File::open(zip_path).map_err(|e| format!("Could not open runtime archive: {e}"))?;
+    let file =
+        fs::File::open(zip_path).map_err(|e| format!("Could not open runtime archive: {e}"))?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Invalid runtime archive: {e}"))?;
 
@@ -494,7 +495,9 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let client = crate::util::http_client();
             let source = fetch_latest(&client).await.unwrap();
-            let cache_dir = ensure_cached(None, &client, &source, "test", None).await.unwrap();
+            let cache_dir = ensure_cached(None, &client, &source, "test", None)
+                .await
+                .unwrap();
             assert!(cache_dir.join(exe_relative().unwrap()).is_file());
 
             let game_dir = tmp.join("game");
