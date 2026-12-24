@@ -474,6 +474,98 @@
       "name": "EaglerCraft",
       "url": "https://eaglercraft.com/play",
       "block_ads": true
+    },
+    {
+      "id": "red-alert-2-chrono-divide",
+      "name": "Red Alert 2: Chrono Divide",
+      "url": "https://game.chronodivide.com/",
+      "block_ads": true
+    },
+    {
+      "id": "surfd",
+      "name": "Surfd",
+      "url": "https://surfd.net/",
+      "block_ads": true
+    },
+    {
+      "id": "crash-bash",
+      "name": "Crash Bash",
+      "url": "https://crashbash.app/",
+      "block_ads": true
+    },
+    {
+      "id": "wasm-doom",
+      "name": "WebSockets Wasm Doom",
+      "url": "https://silentspacemarine.com/",
+      "block_ads": true
+    },
+    {
+      "id": "lego-island",
+      "name": "LEGO Island",
+      "url": "https://isle.pizza/",
+      "block_ads": true
+    },
+    {
+      "id": "half-life-xash3d",
+      "name": "Half-Life (Xash3D)",
+      "description": "Half-Life in your browser powered by Xash3D FWGS.",
+      "url": "https://pixelsuft.github.io/hl/xash.html#150",
+      "block_ads": true
+    },
+    {
+      "id": "cod-zombies",
+      "name": "CoD Nazi Zombies",
+      "url": "https://zombies.concentric.live/",
+      "block_ads": true
+    },
+    {
+      "id": "netquake",
+      "name": "NetQuake",
+      "url": "https://www.netquake.io/quake",
+      "block_ads": true
+    },
+    {
+      "id": "quake-2",
+      "name": "Quake II",
+      "url": "https://q2.pieter.com/",
+      "block_ads": true
+    },
+    {
+      "id": "quake-3",
+      "name": "Quake III Arena",
+      "url": "https://q3.pieter.com/",
+      "block_ads": true
+    },
+    {
+      "id": "return-to-castle-wolfenstein",
+      "name": "Return to Castle Wolfenstein",
+      "url": "https://rtcw.pieter.com/",
+      "block_ads": true
+    },
+    {
+      "id": "skate-3",
+      "name": "Skate 3 (Fan Game)",
+      "url": "https://skate.aaddpp.lol/",
+      "block_ads": true
+    },
+    {
+      "id": "super-oliver-64",
+      "name": "Super Oliver 64",
+      "url": "https://olivers.tools/?play",
+      "block_ads": true
+    },
+    {
+      "id": "simpsons-hit-and-run",
+      "name": "The Simpsons: Hit & Run",
+      "description": "The Simpsons: Hit & Run running in WebAssembly.",
+      "url": "https://shar-wasm.cjoseph.workers.dev/?skipmovie",
+      "block_ads": true
+    },
+    {
+      "id": "bo1-zombies",
+      "name": "BO1 Zombies",
+      "url": "https://vel.gg/bsz",
+      "block_ads": true
     }
   ]
 }
