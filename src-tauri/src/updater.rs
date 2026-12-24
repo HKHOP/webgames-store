@@ -379,9 +379,22 @@ fn launch(app: &AppHandle, installer: &Path) -> Result<(), String> {
 
     std::fs::set_permissions(installer, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("Could not make the new AppImage executable: {e}"))?;
-    // Start the new AppImage, then quit this instance. The new one registers
-    // itself over the installed copy while this process is still exiting.
-    Command::new(installer)
+    let pid = std::process::id();
+    // GTK registers this app under a single-instance application id, and KDE
+    // runs desktop apps in a transient systemd service with ExitType=cgroup.
+    // Starting the new AppImage while this process is still alive makes the
+    // new instance forward activation to the old one and exit, while the old
+    // instance panics on the duplicate `main` webview. Wait for this process
+    // to exit (releasing its app id) before exec'ing the new AppImage. The
+    // helper stays in the same cgroup, so systemd keeps it alive.
+    let script = format!(
+        "i=0; while kill -0 {pid} 2>/dev/null && [ \"$i\" -lt 150 ]; do i=$((i+1)); sleep 0.1; done; sleep 0.2; exec env -u APPIMAGE -u APPDIR -u ARGV0 -u LD_LIBRARY_PATH \"$1\""
+    );
+    Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .arg("webgames-store-update")
+        .arg(installer)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
