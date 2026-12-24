@@ -317,6 +317,20 @@ fn launch_game_inner(game: &games::InstalledGame, wait_for_exit: bool) -> Result
             ),
         }
     }
+    if game.entry.focus_iframe {
+        match crate::focus::prepare_extension(&dir, &game.entry.url) {
+            Ok(extension) => extensions.push(extension),
+            Err(err) => util::log_launch_error(
+                id,
+                &format!("Could not prepare the page focus extension: {err}"),
+            ),
+        }
+    } else {
+        let stale_focus = dir.join("page-focus-ext");
+        if stale_focus.exists() {
+            let _ = std::fs::remove_dir_all(stale_focus);
+        }
+    }
     if !extensions.is_empty() {
         let list = extensions
             .iter()
@@ -401,6 +415,7 @@ mod tests {
                 .to_string(),
             embed_referrer_policy: "no-referrer".to_string(),
             embed_ignore_x_frame: true,
+            focus_iframe: false,
         };
         let html = build_embed_html(&entry);
         assert!(html.contains("src=\"https://wasmarcade.com/gta-5?a=1\""));

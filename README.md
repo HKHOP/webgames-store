@@ -9,7 +9,7 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
 - **Auto-updating catalog** fetched from `https://raw.githubusercontent.com/HKHOP/webgames-store/main/catalog.json`
   - The cached catalog is shown immediately on startup, so the store opens without waiting for the network; the list then refreshes in the background and updates in place
 - **Multiple catalog sources**: add or remove catalog links in Settings; games from every link are merged (duplicate ids keep the first entry)
-- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. A catalog `icon` is a manual override and always wins; otherwise the PWA/manifest icon is preferred, then the page favicon. Catalog `preview` and `description` values are fallbacks if a page provides none. "Refresh catalog" re-fetches link previews too. Non-square icon images are center-cropped to a square so launcher and taskbar icons look right.
+- **Link-preview artwork and descriptions**: each game page is fetched to extract its preview image, web app icon, and description (Open Graph, Twitter Card, `meta description`, `image_src`, `<link rel="manifest">` icons, `<link rel="icon">`), cached locally for 7 days. Catalog `icon` and `preview` values are manual overrides and always win over fetched metadata; otherwise the PWA/manifest icon is preferred, then the page favicon. Catalog `description` is a fallback if a page provides none. "Refresh catalog" re-fetches link previews too. Non-square icon images are center-cropped to a square so launcher and taskbar icons look right.
 - **Game store pages** with name, fetched preview cover art, PWA/favicon icon, and description
 - **Per-game installs** under the user's app data folder (never system-wide):
   - Windows: `%LOCALAPPDATA%\WebGamesStore\games\<Game Name>\`
@@ -56,7 +56,7 @@ Run `WebGames Store_0.1.0_x64-setup.exe` (output in `src-tauri/target/x86_64-pc-
 
 ## Catalog format
 
-Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, and the game's `url`; cover art and description are loaded from that URL's own link preview at runtime and cached locally in `link-preview-cache.json`. Optional `icon`, `preview`, and `description` fields act as fallbacks when a page does not expose preview metadata:
+Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, and the game's `url`; cover art, icons, and descriptions are loaded from that URL's own link preview at runtime and cached locally in `link-preview-cache.json`. Optional `icon` and `preview` fields override the page artwork with your own links, and `description` acts as a fallback when a page does not expose preview metadata:
 
 ```json
 {
@@ -79,13 +79,14 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `url` | yes | `http(s)` URL of the web game; its page supplies cover art, app icon, and description |
 | `description` | no | Fallback description used only if the game page has none |
 | `icon` | no | Manual `http(s)` icon override, always used when set. Otherwise the page's PWA icon or favicon is used |
-| `preview` | no | Fallback `http(s)` cover image URL; normally supplied by the game page's link preview |
+| `preview` | no | Manual `http(s)` cover image override, always used when set. Otherwise supplied by the game page's link preview |
 | `block_ads` | no | Defaults to `true`; set to `false` for games that require ads or detect ad blockers |
 | `embed` | no | Defaults to `false`; when `true`, launches `url` inside a full-viewport `<iframe>` served from a local `127.0.0.1` wrapper with COOP/COEP headers |
 | `embed_sandbox` | no | Optional `sandbox` attribute value for embedded games |
 | `embed_allow` | no | Optional `allow` permissions policy value for embedded games |
 | `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
 | `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), downloads and caches the Chrome Web Store **Ignore X-Frame-Options** extension (`ammjifkhlacaphegobaekhnapdjmeclo`) into app data and loads it for the game profile. Supplemental static rules add `Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless` to `sub_frame` responses so the wrapped page loads and stays cross-origin isolated inside the local COOP/COEP iframe |
+| `focus_iframe` | no | Defaults to `false`; opens the game page directly and loads a small content-script extension that starts the page's game iframe and hides the rest of the site chrome so the iframe fills the window. Useful for sites whose own top-level page provides COOP/COEP isolation |
 
 ## Development
 

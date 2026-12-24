@@ -3,6 +3,7 @@
 mod adblock;
 mod catalog;
 mod commands;
+mod focus;
 mod games;
 mod integration;
 mod launcher;

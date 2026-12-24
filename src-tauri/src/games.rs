@@ -296,6 +296,7 @@ mod tests {
             embed_allow: String::new(),
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
+            focus_iframe: false,
         };
         let mut game = InstalledGame {
             entry: entry.clone(),

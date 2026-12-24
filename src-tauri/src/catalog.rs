@@ -1,4 +1,4 @@
-use crate::linkmeta::{self, CachedLink};
+use crate::linkmeta::{self, CachedLink, LinkMetadata};
 use crate::util;
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,11 @@ pub struct GameEntry {
     /// on `sub_frame` responses.
     #[serde(default)]
     pub embed_ignore_x_frame: bool,
+    /// When true, navigate to the game page directly and load a small content
+    /// script that starts and maximizes the page's own game iframe, hiding the
+    /// rest of the site chrome.
+    #[serde(default)]
+    pub focus_iframe: bool,
 }
 
 fn default_block_ads() -> bool {
@@ -171,9 +176,39 @@ fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
     Ok(())
 }
 
+fn apply_link_metadata(game: &mut GameEntry, meta: &LinkMetadata) {
+    // Catalog artwork is a manual override and always wins; fetched preview
+    // metadata only fills in games that do not specify an image.
+    if game.preview.trim().is_empty() {
+        let fetched_image = meta.image.trim();
+        if !fetched_image.is_empty() {
+            game.preview = fetched_image.to_string();
+        }
+    }
+    // Prefer the PWA/manifest icon, then the page favicon (which falls back
+    // to the site's conventional `/favicon.ico`).
+    let pwa_icon = meta.pwa_icon.trim();
+    let favicon = meta.favicon.trim();
+    let catalog_icon = game.icon.trim();
+    let chosen_icon = if !catalog_icon.is_empty() {
+        catalog_icon
+    } else if !pwa_icon.is_empty() {
+        pwa_icon
+    } else {
+        favicon
+    };
+    if !chosen_icon.is_empty() {
+        game.app_icon = chosen_icon.to_string();
+    }
+    let fetched_description = meta.description.trim();
+    if !fetched_description.is_empty() {
+        game.description = fetched_description.to_string();
+    }
+}
+
 /// Fill in missing artwork and descriptions from each game page's link preview
-/// (Open Graph / Twitter Card tags), always preferring freshly fetched preview
-/// metadata over the fallback values in the catalog.
+/// (Open Graph / Twitter Card tags). Catalog `icon` and `preview` values are
+/// manual overrides and always win over fetched metadata.
 pub async fn enrich_games(
     client: &reqwest::Client,
     mut games: Vec<GameEntry>,
@@ -242,30 +277,7 @@ pub async fn enrich_games(
             continue;
         };
         let meta = cached.metadata();
-        let fetched_image = meta.image.trim();
-        if !fetched_image.is_empty() {
-            game.preview = fetched_image.to_string();
-        }
-        // A catalog icon is a manual override and always wins. Otherwise
-        // prefer the PWA/manifest icon, then the page favicon (which falls
-        // back to the site's conventional `/favicon.ico`).
-        let pwa_icon = meta.pwa_icon.trim();
-        let favicon = meta.favicon.trim();
-        let catalog_icon = game.icon.trim();
-        let chosen_icon = if !catalog_icon.is_empty() {
-            catalog_icon
-        } else if !pwa_icon.is_empty() {
-            pwa_icon
-        } else {
-            favicon
-        };
-        if !chosen_icon.is_empty() {
-            game.app_icon = chosen_icon.to_string();
-        }
-        let fetched_description = meta.description.trim();
-        if !fetched_description.is_empty() {
-            game.description = fetched_description.to_string();
-        }
+        apply_link_metadata(game, &meta);
     }
     games
 }
@@ -342,6 +354,61 @@ pub fn find_cached_game(id: &str) -> Result<Option<GameEntry>, String> {
 mod tests {
     use super::*;
 
+    fn metadata_with(image: &str) -> LinkMetadata {
+        LinkMetadata {
+            title: "Demo".to_string(),
+            description: "Fetched description".to_string(),
+            image: image.to_string(),
+            favicon: "https://example.com/favicon.ico".to_string(),
+            manifest: String::new(),
+            pwa_icon: "https://example.com/pwa.png".to_string(),
+        }
+    }
+
+    fn game_with(icon: &str, preview: &str) -> GameEntry {
+        GameEntry {
+            id: "demo".to_string(),
+            name: "Demo".to_string(),
+            description: String::new(),
+            url: "https://example.com/play".to_string(),
+            icon: icon.to_string(),
+            app_icon: String::new(),
+            preview: preview.to_string(),
+            block_ads: true,
+            embed: false,
+            embed_sandbox: String::new(),
+            embed_allow: String::new(),
+            embed_referrer_policy: String::new(),
+            embed_ignore_x_frame: false,
+            focus_iframe: false,
+        }
+    }
+
+    #[test]
+    fn catalog_artwork_overrides_fetched_link_metadata() {
+        let mut game = game_with(
+            "https://example.com/manual-icon.png",
+            "https://example.com/manual-preview.jpg",
+        );
+        apply_link_metadata(
+            &mut game,
+            &metadata_with("https://example.com/og-image.jpg"),
+        );
+        assert_eq!(game.app_icon, "https://example.com/manual-icon.png");
+        assert_eq!(game.preview, "https://example.com/manual-preview.jpg");
+    }
+
+    #[test]
+    fn fetched_metadata_fills_missing_catalog_artwork() {
+        let mut game = game_with("", "");
+        apply_link_metadata(
+            &mut game,
+            &metadata_with("https://example.com/og-image.jpg"),
+        );
+        assert_eq!(game.app_icon, "https://example.com/pwa.png");
+        assert_eq!(game.preview, "https://example.com/og-image.jpg");
+    }
+
     fn catalog_with(entry: GameEntry) -> Catalog {
         Catalog {
             schema_version: 1,
@@ -365,6 +432,7 @@ mod tests {
             embed_allow: String::new(),
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
+            focus_iframe: false,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -385,6 +453,7 @@ mod tests {
             embed_allow: "cross-origin-isolated; fullscreen".to_string(),
             embed_referrer_policy: "no-referrer".to_string(),
             embed_ignore_x_frame: true,
+            focus_iframe: true,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -424,6 +493,7 @@ mod tests {
             embed_allow: String::new(),
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
+            focus_iframe: false,
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();
