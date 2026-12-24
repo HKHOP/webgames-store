@@ -81,6 +81,10 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `icon` | no | Manual `http(s)` icon override, always used when set. Otherwise the page's PWA icon or favicon is used |
 | `preview` | no | Fallback `http(s)` cover image URL; normally supplied by the game page's link preview |
 | `block_ads` | no | Defaults to `true`; set to `false` for games that require ads or detect ad blockers |
+| `embed` | no | Defaults to `false`; when `true`, launches `url` inside a full-viewport `<iframe>` served from a local `127.0.0.1` wrapper with COOP/COEP headers |
+| `embed_sandbox` | no | Optional `sandbox` attribute value for embedded games |
+| `embed_allow` | no | Optional `allow` permissions policy value for embedded games |
+| `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
 
 ## Development
 

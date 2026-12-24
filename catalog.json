@@ -566,6 +566,16 @@
       "name": "BO1 Zombies",
       "url": "https://vel.gg/bsz",
       "block_ads": true
+    },
+    {
+      "id": "gta-5",
+      "name": "Grand Theft Auto V",
+      "url": "https://gta5.wasmarcade.com/?mode=sandbox",
+      "embed": true,
+      "embed_sandbox": "allow-scripts allow-same-origin allow-pointer-lock allow-forms",
+      "embed_allow": "cross-origin-isolated; fullscreen; autoplay; gamepad; keyboard-map",
+      "embed_referrer_policy": "no-referrer",
+      "block_ads": true
     }
   ]
 }

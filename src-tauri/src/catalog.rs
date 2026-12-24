@@ -87,6 +87,17 @@ pub struct GameEntry {
     /// older catalog entries also get ad blocking once the extension is present.
     #[serde(default = "default_block_ads")]
     pub block_ads: bool,
+    /// When true, launch the game inside a local full-viewport iframe wrapper
+    /// served over `127.0.0.1` with COOP/COEP headers so `cross-origin-isolated`
+    /// iframes work without navigating to the framed URL directly.
+    #[serde(default)]
+    pub embed: bool,
+    #[serde(default)]
+    pub embed_sandbox: String,
+    #[serde(default)]
+    pub embed_allow: String,
+    #[serde(default)]
+    pub embed_referrer_policy: String,
 }
 
 fn default_block_ads() -> bool {
@@ -343,6 +354,10 @@ mod tests {
             app_icon: String::new(),
             preview: String::new(),
             block_ads: true,
+            embed: false,
+            embed_sandbox: String::new(),
+            embed_allow: String::new(),
+            embed_referrer_policy: String::new(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -358,6 +373,10 @@ mod tests {
             app_icon: "https://example.com/favicon.png".to_string(),
             preview: "https://example.com/preview.png".to_string(),
             block_ads: false,
+            embed: true,
+            embed_sandbox: "allow-scripts allow-same-origin".to_string(),
+            embed_allow: "cross-origin-isolated; fullscreen".to_string(),
+            embed_referrer_policy: "no-referrer".to_string(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -392,6 +411,10 @@ mod tests {
             app_icon: String::new(),
             preview: String::new(),
             block_ads: true,
+            embed: false,
+            embed_sandbox: String::new(),
+            embed_allow: String::new(),
+            embed_referrer_policy: String::new(),
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();

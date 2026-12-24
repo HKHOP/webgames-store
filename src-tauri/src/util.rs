@@ -82,6 +82,30 @@ pub fn sanitize_filename(input: &str) -> String {
     s
 }
 
+pub fn embed_port(id: &str) -> u16 {
+    // Deterministic FNV-1a hash into the dynamic port range so embed games get
+    // a stable localhost URL across launches.
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in id.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    49152 + (hash % 10000) as u16
+}
+
+pub fn embed_url_for_port(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/")
+}
+
+#[cfg(target_os = "linux")]
+pub fn game_launch_url(entry: &crate::catalog::GameEntry) -> String {
+    if entry.embed {
+        embed_url_for_port(embed_port(&entry.id))
+    } else {
+        entry.url.clone()
+    }
+}
+
 /// The desktop entry id (and Wayland app id) Chrome gives a `--app=` window.
 ///
 /// Chrome builds the app name from the URL host and path, then the desktop

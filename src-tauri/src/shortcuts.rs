@@ -63,7 +63,7 @@ fn desktop_text(s: &str) -> String {
 
 #[cfg(target_os = "linux")]
 fn game_app_id(game: &InstalledGame) -> String {
-    util::wayland_app_id(&game.entry.url)
+    util::wayland_app_id(&util::game_launch_url(&game.entry))
 }
 
 #[cfg(target_os = "linux")]

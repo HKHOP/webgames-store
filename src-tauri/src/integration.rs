@@ -67,6 +67,19 @@ fn sh_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// Resolve the executable path to re-invoke for detached helper launches.
+/// On Linux AppImage runs, prefer the outer AppImage file instead of the
+/// temporary FUSE mount path so the child survives after the parent exits.
+pub fn self_command_path() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Could not find the store executable: {e}"))?;
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = running_appimage(&exe) {
+        return Ok(appimage);
+    }
+    Ok(exe)
+}
+
 #[cfg(target_os = "linux")]
 fn running_appimage(exe: &Path) -> Option<PathBuf> {
     // Only trust `$APPIMAGE` when this process really is running from the

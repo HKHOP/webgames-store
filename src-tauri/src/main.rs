@@ -39,7 +39,7 @@ fn main() {
     integration::register_cli();
     updater::cleanup_updates();
     if let Some(game_id) = parse_launch_arg(&args) {
-        if let Err(err) = launcher::launch_installed_game(&game_id) {
+        if let Err(err) = launcher::launch_installed_game_cli(&game_id) {
             util::log_launch_error(&game_id, &err);
         }
         return;
