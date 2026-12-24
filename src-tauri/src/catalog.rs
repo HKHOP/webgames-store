@@ -98,6 +98,11 @@ pub struct GameEntry {
     pub embed_allow: String,
     #[serde(default)]
     pub embed_referrer_policy: String,
+    /// When true (and `embed` is true), load a per-game MV3 helper extension
+    /// that strips `X-Frame-Options` and `Content-Security-Policy` headers on
+    /// `sub_frame` responses for the game's host inside its isolated profile.
+    #[serde(default)]
+    pub embed_ignore_x_frame: bool,
 }
 
 fn default_block_ads() -> bool {
@@ -358,6 +363,7 @@ mod tests {
             embed_sandbox: String::new(),
             embed_allow: String::new(),
             embed_referrer_policy: String::new(),
+            embed_ignore_x_frame: false,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -377,6 +383,7 @@ mod tests {
             embed_sandbox: "allow-scripts allow-same-origin".to_string(),
             embed_allow: "cross-origin-isolated; fullscreen".to_string(),
             embed_referrer_policy: "no-referrer".to_string(),
+            embed_ignore_x_frame: true,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -415,6 +422,7 @@ mod tests {
             embed_sandbox: String::new(),
             embed_allow: String::new(),
             embed_referrer_policy: String::new(),
+            embed_ignore_x_frame: false,
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();

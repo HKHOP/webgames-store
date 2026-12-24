@@ -193,6 +193,64 @@ fn start_embed_server(id: &str, html: String) -> Result<u16, String> {
     Ok(port)
 }
 
+fn prepare_embed_xframe_extension(game_dir: &Path, url: &str) -> Result<PathBuf, String> {
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|e| format!("Invalid game URL for embed extension: {e}"))?;
+    let scheme = parsed.scheme();
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Game URL has no host for embed extension.".to_string())?;
+    if !matches!(scheme, "http" | "https") {
+        return Err("Embed extension only supports http/https URLs.".to_string());
+    }
+
+    let ext_dir = game_dir.join("embed-ext");
+    std::fs::create_dir_all(&ext_dir)
+        .map_err(|e| format!("Could not create embed extension folder: {e}"))?;
+
+    let manifest = serde_json::json!({
+        "manifest_version": 3,
+        "name": "WebGames Store Embed Helper",
+        "version": "1.0",
+        "permissions": ["declarativeNetRequest"],
+        "host_permissions": [format!("{scheme}://{host}/*")],
+        "declarative_net_request": {
+            "rule_resources": [
+                {
+                    "id": "embed_headers",
+                    "enabled": true,
+                    "path": "rules.json"
+                }
+            ]
+        }
+    });
+    let rules = serde_json::json!([
+        {
+            "id": 1,
+            "priority": 1,
+            "action": {
+                "type": "modifyHeaders",
+                "responseHeaders": [
+                    { "header": "x-frame-options", "operation": "remove" },
+                    { "header": "content-security-policy", "operation": "remove" }
+                ]
+            },
+            "condition": {
+                "urlFilter": format!("||{host}^"),
+                "resourceTypes": ["sub_frame"]
+            }
+        }
+    ]);
+
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    let rules_bytes = serde_json::to_vec_pretty(&rules).map_err(|e| e.to_string())?;
+    std::fs::write(ext_dir.join("manifest.json"), manifest_bytes)
+        .map_err(|e| format!("Could not write embed extension manifest: {e}"))?;
+    std::fs::write(ext_dir.join("rules.json"), rules_bytes)
+        .map_err(|e| format!("Could not write embed extension rules: {e}"))?;
+    Ok(ext_dir)
+}
+
 fn spawn_embed_host(id: &str) -> Result<(), String> {
     let exe = integration::self_command_path()?;
     let mut cmd = Command::new(exe);
@@ -278,17 +336,35 @@ fn launch_game_inner(game: &games::InstalledGame, wait_for_exit: bool) -> Result
     let mut cmd = Command::new(&exe);
     cmd.arg(format!("--app={launch_url}"));
     cmd.arg(format!("--user-data-dir={}", profile.to_string_lossy()));
+    let mut extensions: Vec<PathBuf> = Vec::new();
     if game.entry.block_ads {
         match crate::adblock::ensure_installed() {
-            Ok(Some(extension)) => {
-                cmd.arg(format!("--load-extension={}", extension.to_string_lossy()));
-            }
+            Ok(Some(extension)) => extensions.push(extension),
             Ok(None) => util::log_launch_error(
                 id,
                 "Ad blocking is enabled for this game, but the bundled uBlock Origin Lite files are unavailable.",
             ),
             Err(err) => util::log_launch_error(id, &format!("Could not prepare uBlock Origin Lite: {err}")),
         }
+    }
+    if game.entry.embed && game.entry.embed_ignore_x_frame {
+        match prepare_embed_xframe_extension(&dir, &game.entry.url) {
+            Ok(extension) => extensions.push(extension),
+            Err(err) => util::log_launch_error(id, &format!("Could not prepare embed header helper: {err}")),
+        }
+    } else {
+        let stale = dir.join("embed-ext");
+        if stale.exists() {
+            let _ = std::fs::remove_dir_all(stale);
+        }
+    }
+    if !extensions.is_empty() {
+        let list = extensions
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(",");
+        cmd.arg(format!("--load-extension={list}"));
     }
     cmd.arg("--no-first-run");
     cmd.arg("--no-default-browser-check");
@@ -365,6 +441,7 @@ mod tests {
             embed_allow: "cross-origin-isolated; fullscreen; autoplay; gamepad; keyboard-map"
                 .to_string(),
             embed_referrer_policy: "no-referrer".to_string(),
+            embed_ignore_x_frame: true,
         };
         let html = build_embed_html(&entry);
         assert!(html.contains("src=\"https://gta5.wasmarcade.com/?mode=sandbox&amp;a=1\""));
@@ -375,5 +452,37 @@ mod tests {
             .contains("allow=\"cross-origin-isolated; fullscreen; autoplay; gamepad; keyboard-map\""));
         assert!(html.contains("referrerpolicy=\"no-referrer\""));
         assert!(html.contains("allowfullscreen"));
+    }
+
+    #[test]
+    fn embed_xframe_extension_targets_only_game_host_subframes() {
+        let temp = std::env::temp_dir().join(format!(
+            "wgs-embed-ext-test-{}-{}",
+            std::process::id(),
+            util::now_unix()
+        ));
+        let ext_dir =
+            prepare_embed_xframe_extension(&temp, "https://gta5.wasmarcade.com/?mode=sandbox")
+                .unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(ext_dir.join("manifest.json")).unwrap())
+                .unwrap();
+        let rules: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(ext_dir.join("rules.json")).unwrap())
+                .unwrap();
+        assert_eq!(manifest["manifest_version"], 3);
+        assert_eq!(
+            manifest["host_permissions"],
+            serde_json::json!(["https://gta5.wasmarcade.com/*"])
+        );
+        assert_eq!(
+            rules[0]["condition"]["urlFilter"],
+            "||gta5.wasmarcade.com^"
+        );
+        assert_eq!(
+            rules[0]["condition"]["resourceTypes"],
+            serde_json::json!(["sub_frame"])
+        );
+        let _ = std::fs::remove_dir_all(&temp);
     }
 }

@@ -85,6 +85,7 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `embed_sandbox` | no | Optional `sandbox` attribute value for embedded games |
 | `embed_allow` | no | Optional `allow` permissions policy value for embedded games |
 | `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
+| `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), loads a per-game MV3 helper extension scoped to that host's `sub_frame` responses to strip `X-Frame-Options` and `Content-Security-Policy` headers |
 
 ## Development
 

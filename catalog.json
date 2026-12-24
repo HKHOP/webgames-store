@@ -575,6 +575,7 @@
       "embed_sandbox": "allow-scripts allow-same-origin allow-pointer-lock allow-forms",
       "embed_allow": "cross-origin-isolated; fullscreen; autoplay; gamepad; keyboard-map",
       "embed_referrer_policy": "no-referrer",
+      "embed_ignore_x_frame": true,
       "block_ads": true
     }
   ]
