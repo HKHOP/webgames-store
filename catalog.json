@@ -787,7 +787,16 @@
       "url": "https://www.roblox.com/",
       "icon": "https://images.rbxcdn.com/905bd722ee0a6ceda3caacde54c0b081.png",
       "preview": "https://images.rbxcdn.com/5348266ea6c5e67b19d6a814cbbb70f6.jpg",
-      "block_ads": true
+      "block_ads": true,
+      "extensions": [
+        {
+          "id": "roblox-browser-play",
+          "name": "Roblox Browser Play",
+          "url": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/extensions/per-game/roblox-browser-play.zip",
+          "sha256": "7e8c592bad94bb3bacb3752b345815be983639cf90fbb5a2d76cc0de5f9a8939",
+          "version": "0.2.1"
+        }
+      ]
     },
     {
       "id": "feverdream",
