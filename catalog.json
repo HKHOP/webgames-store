@@ -801,8 +801,9 @@
       "id": "strada-passo-sera",
       "name": "STRADA — Passo Sera",
       "url": "https://strada-passo-sera.lexn8.chatgpt.site/",
-      "preview": "https://strada-passo-sera.lexn8.chatgpt.site/strada.png",
-      "block_ads": true
+      "preview": "https://ai-game.io/og/en/strada-passo-sera.jpg",
+      "block_ads": true,
+      "icon": "https://ai-game.io/og/en/strada-passo-sera.jpg"
     },
     {
       "id": "subway-surfers",
@@ -825,7 +826,9 @@
         "Mojang Studios"
       ],
       "url": "https://classic.minecraft.net/",
-      "block_ads": true
+      "block_ads": true,
+      "icon": "https://www.minecraft.net/favicon.ico",
+      "preview": "https://www.minecraft.net/favicon.ico"
     },
     {
       "id": "playigi",
@@ -865,7 +868,8 @@
       "name": "OMORI",
       "url": "http://om-mo-game.bitbucket.io/",
       "icon": "http://om-mo-game.bitbucket.io/icon/icon.png",
-      "block_ads": true
+      "block_ads": true,
+      "preview": "https://www.omori-game.com/card.png"
     },
     {
       "id": "project-vera",
@@ -915,7 +919,9 @@
       ],
       "description": "WebAssembly port of Space Cadet Pinball by alula.",
       "url": "https://pinball.alula.me/",
-      "block_ads": true
+      "block_ads": true,
+      "icon": "https://dl.flathub.org/media/com/github/k4zmu2a.spacecadetpinball/7d9a2c5eaae92f1f0705e30bf836e1d0/icons/128x128/com.github.k4zmu2a.spacecadetpinball.png",
+      "preview": "https://dl.flathub.org/media/com/github/k4zmu2a.spacecadetpinball/7d9a2c5eaae92f1f0705e30bf836e1d0/icons/128x128/com.github.k4zmu2a.spacecadetpinball.png"
     }
   ]
 }
