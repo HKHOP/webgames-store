@@ -1,18 +1,37 @@
+use crate::extension_fetch::{
+    download_extension, emit_progress, marker_matches, resolve_spec, write_marker, ExtensionSpec,
+};
 use crate::util;
 use std::fs;
-use std::io::{self, Cursor, Read};
+use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use tauri::AppHandle;
 
-const EXTENSION_ID: &str = "ammjifkhlacaphegobaekhnapdjmeclo";
 const EXTENSION_DIR_NAME: &str = "ignore-x-frame-options";
 const RULES_FILE: &str = "webgames-rules.json";
 const MAX_CRX_BYTES: u64 = 5 * 1024 * 1024;
+const EXPECTED_VERSION: &str = "1";
 
-fn crx_url() -> String {
-    format!(
-        "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=159.0.8154.112&acceptformat=crx2,crx3&x=id%3D{EXTENSION_ID}%26uc"
-    )
+/// Pinned fallback for the Ignore X-Frame-Options CRX hosted in this
+/// repository's `extensions/` folder. The hosted `versions.json` overrides
+/// this when a newer build is published there.
+pub fn spec() -> ExtensionSpec {
+    ExtensionSpec {
+        slug: EXTENSION_DIR_NAME,
+        title: "Ignore X-Frame-Options",
+        version: EXPECTED_VERSION.to_string(),
+        file_name: "ignore-x-frame-options.crx".to_string(),
+        url: "https://raw.githubusercontent.com/HKHOP/webgames-store/main/extensions/ignore-x-frame-options.crx"
+            .to_string(),
+        sha256: "0f912f4b323afa3014c47be3b575319430fd180a5c60af89430b3aa1c7676d76".to_string(),
+        max_bytes: MAX_CRX_BYTES,
+    }
+}
+
+fn extension_dir() -> Result<PathBuf, String> {
+    Ok(util::app_data_dir()?
+        .join("extensions")
+        .join(EXTENSION_DIR_NAME))
 }
 
 fn extension_installed(extension_dir: &Path) -> bool {
@@ -174,62 +193,74 @@ fn extract_zip(zip_bytes: &[u8], destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn download_crx() -> Result<Vec<u8>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(30))
-        .user_agent(format!("WebGamesStore/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| format!("Could not prepare the extension download: {e}"))?;
-    let response = client
-        .get(crx_url())
-        .send()
-        .map_err(|e| format!("Could not download the Ignore X-Frame-Options extension: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "Chrome Web Store returned HTTP {} for the extension.",
-            response.status().as_u16()
-        ));
-    }
-    if let Some(length) = response.content_length() {
-        if length > MAX_CRX_BYTES {
-            return Err("The downloaded extension archive is unexpectedly large.".to_string());
+/// The already-downloaded Ignore X-Frame-Options folder, if unpacked in app
+/// data. Launch paths only use the cache; downloads and update checks
+/// happen during install / runtime update.
+pub fn cached_extension() -> Option<PathBuf> {
+    let dir = extension_dir().ok()?;
+    extension_installed(&dir).then_some(dir)
+}
+
+/// Download the latest Ignore X-Frame-Options CRX from this repository and
+/// unpack (+ augment) it into app data, reporting progress as a tracked
+/// download. Re-downloads whenever the hosted version/checksum differs
+/// from the installed copy's marker.
+pub async fn ensure_downloaded(
+    app: Option<&AppHandle>,
+    client: &reqwest::Client,
+    game_id: Option<&str>,
+) -> Result<PathBuf, String> {
+    let dir = extension_dir()?;
+    let (spec, from_remote) = resolve_spec(client, spec()).await;
+    if extension_installed(&dir) {
+        if marker_matches(spec.slug, &spec.version, &spec.sha256) {
+            return Ok(dir);
+        }
+        if !from_remote {
+            // Legacy install from before markers existed, and the hosted
+            // manifest is unreachable: adopt it instead of failing.
+            let _ = write_marker(spec.slug, &spec.version, &spec.sha256);
+            return Ok(dir);
         }
     }
-    let mut bytes = Vec::new();
-    response
-        .take(MAX_CRX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Could not read the extension download: {e}"))?;
-    if bytes.len() as u64 > MAX_CRX_BYTES {
-        return Err("The downloaded extension archive is unexpectedly large.".to_string());
+    let run = async {
+        let archive = download_extension(app, client, &spec, game_id).await?;
+        emit_progress(
+            app,
+            &spec,
+            game_id,
+            "extracting",
+            0,
+            None,
+            "Extracting Ignore X-Frame-Options…",
+        );
+        let bytes = fs::read(&archive)
+            .map_err(|e| format!("Could not read the downloaded extension: {e}"))?;
+        if bytes.len() as u64 > MAX_CRX_BYTES {
+            return Err("The downloaded extension archive is unexpectedly large.".to_string());
+        }
+        let offset = crx_zip_offset(&bytes)?;
+        extract_zip(&bytes[offset..], &dir)?;
+        augment_extension(&dir)?;
+        write_marker(spec.slug, &spec.version, &spec.sha256)?;
+        emit_progress(
+            app,
+            &spec,
+            game_id,
+            "done",
+            0,
+            None,
+            "Ignore X-Frame-Options ready",
+        );
+        Ok(dir)
+    };
+    match run.await {
+        Ok(path) => Ok(path),
+        Err(err) => {
+            emit_progress(app, &spec, game_id, "error", 0, None, &err);
+            Err(err)
+        }
     }
-    Ok(bytes)
-}
-
-fn download_and_extract(extension_dir: &Path) -> Result<(), String> {
-    // Download on a plain thread so this also works if called from inside a
-    // Tokio runtime (the launch path is normally synchronous).
-    let bytes = std::thread::spawn(download_crx)
-        .join()
-        .map_err(|_| "The extension download thread panicked.".to_string())??;
-    let offset = crx_zip_offset(&bytes)?;
-    extract_zip(&bytes[offset..], extension_dir)?;
-    augment_extension(extension_dir)
-}
-
-/// Ensure the Chrome Web Store "Ignore X-Frame-Options" extension is
-/// available unpacked in app data, downloading it from the Chrome Web Store on
-/// first use and caching it for later launches.
-pub fn ensure_installed() -> Result<PathBuf, String> {
-    let extension_dir = util::app_data_dir()?
-        .join("extensions")
-        .join(EXTENSION_DIR_NAME);
-    if extension_installed(&extension_dir) {
-        return Ok(extension_dir);
-    }
-    download_and_extract(&extension_dir)?;
-    Ok(extension_dir)
 }
 
 #[cfg(test)]
@@ -267,9 +298,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "downloads the Chrome Web Store extension"]
+    #[ignore = "downloads the repository-hosted extension"]
     fn downloads_and_augments_store_extension() {
-        let dir = ensure_installed().unwrap();
+        let client = crate::util::http_client();
+        let dir = tauri::async_runtime::block_on(ensure_downloaded(None, &client, None)).unwrap();
         assert!(extension_installed(&dir));
         let manifest: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();

@@ -51,6 +51,59 @@ fn emit_error_progress(
     );
 }
 
+/// Download/update the shared extensions a game (or the installed library)
+/// needs, alongside the Chromium runtime. Failures are reported as tracked
+/// extension downloads and, for a specific game, as an install warning —
+/// they never fail the install itself.
+async fn prefetch_extensions(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    needs_adblock: bool,
+    needs_xframe: bool,
+    game_id: Option<&str>,
+) {
+    if needs_adblock {
+        if let Err(err) = crate::adblock::ensure_downloaded(Some(app), client, game_id).await {
+            if let Some(id) = game_id {
+                runtime::emit_progress(
+                    app,
+                    ProgressEvent {
+                        kind: "install".to_string(),
+                        game_id: Some(id.to_string()),
+                        version: None,
+                        stage: "warning".to_string(),
+                        downloaded: 0,
+                        total: None,
+                        message: Some(format!(
+                            "uBlock Origin Lite could not be downloaded: {err}"
+                        )),
+                    },
+                );
+            }
+        }
+    }
+    if needs_xframe {
+        if let Err(err) = crate::xframe::ensure_downloaded(Some(app), client, game_id).await {
+            if let Some(id) = game_id {
+                runtime::emit_progress(
+                    app,
+                    ProgressEvent {
+                        kind: "install".to_string(),
+                        game_id: Some(id.to_string()),
+                        version: None,
+                        stage: "warning".to_string(),
+                        downloaded: 0,
+                        total: None,
+                        message: Some(format!(
+                            "The X-Frame-Options extension could not be downloaded: {err}"
+                        )),
+                    },
+                );
+            }
+        }
+    }
+}
+
 async fn build_status(
     client: &reqwest::Client,
     latest_result: Option<Result<RuntimeSource, String>>,
@@ -224,6 +277,17 @@ pub async fn install_game(
         return Err(err);
     }
 
+    // Extensions download with the runtime (additional tracked downloads),
+    // including re-downloads when the hosted builds have been updated.
+    prefetch_extensions(
+        &app,
+        &client,
+        entry.block_ads,
+        entry.embed && entry.embed_ignore_x_frame,
+        Some(&game_id),
+    )
+    .await;
+
     runtime::emit_progress(
         &app,
         ProgressEvent {
@@ -357,62 +421,78 @@ pub async fn update_runtimes(
             needs_update.push(game.clone());
         }
     }
-    if needs_update.is_empty() {
-        return Ok(build_status(&client, Some(Ok(latest))).await);
-    }
+    if !needs_update.is_empty() {
+        if let Err(err) =
+            runtime::ensure_cached(Some(&app), &client, &latest, "runtime", None).await
+        {
+            emit_error_progress(&app, "runtime", None, Some(&latest.version), &err);
+            return Err(err);
+        }
 
-    if let Err(err) = runtime::ensure_cached(Some(&app), &client, &latest, "runtime", None).await {
-        emit_error_progress(&app, "runtime", None, Some(&latest.version), &err);
-        return Err(err);
-    }
+        let cached_dir = runtime::cached_version_dir(&latest.version)?;
+        for game in &needs_update {
+            let game_id = game.entry.id.clone();
+            runtime::emit_progress(
+                &app,
+                ProgressEvent {
+                    kind: "runtime".to_string(),
+                    game_id: Some(game_id.clone()),
+                    version: Some(latest.version.clone()),
+                    stage: "linking".to_string(),
+                    downloaded: 0,
+                    total: None,
+                    message: Some(format!("Updating {} runtime", game.entry.name)),
+                },
+            );
+            let dir = games::game_dir(game)?;
+            runtime::link_runtime(&cached_dir, &dir)?;
+            let mut updated = game.clone();
+            updated.runtime_version = latest.version.clone();
+            games::save_installed(&updated)?;
+            launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
+        }
 
-    let cached_dir = runtime::cached_version_dir(&latest.version)?;
-    for game in &needs_update {
-        let game_id = game.entry.id.clone();
+        let used: HashSet<String> = games::installed_games()?
+            .into_iter()
+            .map(|g| g.runtime_version)
+            .collect();
+        for version in runtime::cached_versions().unwrap_or_default() {
+            if version != latest.version && !used.contains(&version) {
+                if let Ok(dir) = runtime::cached_version_dir(&version) {
+                    let _ = fs::remove_dir_all(dir);
+                }
+            }
+        }
+
         runtime::emit_progress(
             &app,
             ProgressEvent {
                 kind: "runtime".to_string(),
-                game_id: Some(game_id.clone()),
+                game_id: None,
                 version: Some(latest.version.clone()),
-                stage: "linking".to_string(),
+                stage: "done".to_string(),
                 downloaded: 0,
                 total: None,
-                message: Some(format!("Updating {} runtime", game.entry.name)),
+                message: Some(format!("Chromium updated to {}", latest.version)),
             },
         );
-        let dir = games::game_dir(game)?;
-        runtime::link_runtime(&cached_dir, &dir)?;
-        let mut updated = game.clone();
-        updated.runtime_version = latest.version.clone();
-        games::save_installed(&updated)?;
-        launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
     }
 
-    let used: HashSet<String> = games::installed_games()?
-        .into_iter()
-        .map(|g| g.runtime_version)
-        .collect();
-    for version in runtime::cached_versions().unwrap_or_default() {
-        if version != latest.version && !used.contains(&version) {
-            if let Ok(dir) = runtime::cached_version_dir(&version) {
-                let _ = fs::remove_dir_all(dir);
-            }
-        }
-    }
-
-    runtime::emit_progress(
+    // Extension update check: runs even when Chromium is already current
+    // (including the silent startup check), re-downloading any extension
+    // whose hosted version/checksum in versions.json has changed.
+    let installed_now = games::installed_games()?;
+    prefetch_extensions(
         &app,
-        ProgressEvent {
-            kind: "runtime".to_string(),
-            game_id: None,
-            version: Some(latest.version.clone()),
-            stage: "done".to_string(),
-            downloaded: 0,
-            total: None,
-            message: Some(format!("Chromium updated to {}", latest.version)),
-        },
-    );
+        &client,
+        installed_now.iter().any(|g| g.entry.block_ads),
+        installed_now
+            .iter()
+            .any(|g| g.entry.embed && g.entry.embed_ignore_x_frame),
+        None,
+    )
+    .await;
+
     Ok(build_status(&client, Some(Ok(latest))).await)
 }
 

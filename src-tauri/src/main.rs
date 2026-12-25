@@ -4,6 +4,8 @@ mod adblock;
 mod catalog;
 mod commands;
 mod discord;
+mod extension_fetch;
+mod external_links;
 mod focus;
 mod games;
 mod integration;

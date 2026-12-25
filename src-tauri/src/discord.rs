@@ -275,6 +275,7 @@ mod tests {
             id: "gta-5".to_string(),
             name: "Grand Theft Auto V".to_string(),
             description: String::new(),
+            authors: Vec::new(),
             url: "https://example.com/game".to_string(),
             icon: icon.to_string(),
             app_icon: app_icon.to_string(),

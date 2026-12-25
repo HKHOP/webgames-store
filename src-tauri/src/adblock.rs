@@ -1,71 +1,56 @@
+use crate::extension_fetch::{
+    download_extension, emit_progress, marker_matches, resolve_spec, write_marker, ExtensionSpec,
+};
 use crate::util;
 use serde::Deserialize;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use tauri::AppHandle;
 
-const ARCHIVE_NAME: &str = "ublock-origin-lite.zip";
 const EXTENSION_DIR_NAME: &str = "ublock-origin-lite";
+const EXPECTED_VERSION: &str = "2026.1224.1156";
+
+/// Pinned fallback for the uBlock Origin Lite archive hosted in this
+/// repository's `extensions/` folder. The hosted `versions.json` overrides
+/// this when a newer build is published there.
+pub fn spec() -> ExtensionSpec {
+    ExtensionSpec {
+        slug: EXTENSION_DIR_NAME,
+        title: "uBlock Origin Lite",
+        version: EXPECTED_VERSION.to_string(),
+        file_name: "ublock-origin-lite.zip".to_string(),
+        url: "https://raw.githubusercontent.com/HKHOP/webgames-store/main/extensions/ublock-origin-lite.zip"
+            .to_string(),
+        sha256: "aa92d85e1009ac11a1b18606bf4b43ced278afe4466c271605cfd39d6d660ead".to_string(),
+        max_bytes: 32 * 1024 * 1024,
+    }
+}
 
 #[derive(Deserialize)]
 struct ExtensionManifest {
     version: String,
 }
 
-fn bundled_archive() -> Option<PathBuf> {
-    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let direct = exe_dir.join("resources").join(ARCHIVE_NAME);
-    if direct.is_file() {
-        return Some(direct);
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // Tauri's Linux AppImage bundler places resources under productName
-        // ("WebGames Store"), while some packages use the binary name.
-        for dir_name in ["WebGames Store", "webgames-store"] {
-            let lib_path = exe_dir
-                .join("../lib")
-                .join(dir_name)
-                .join("resources")
-                .join(ARCHIVE_NAME);
-            if lib_path.is_file() {
-                return Some(lib_path);
-            }
-            if let Some(appdir) = std::env::var_os("APPDIR") {
-                let appdir_path = PathBuf::from(appdir)
-                    .join("usr/lib")
-                    .join(dir_name)
-                    .join("resources")
-                    .join(ARCHIVE_NAME);
-                if appdir_path.is_file() {
-                    return Some(appdir_path);
-                }
-            }
-        }
-    }
-
-    None
+fn extension_dir() -> Result<PathBuf, String> {
+    Ok(util::app_data_dir()?
+        .join("extensions")
+        .join(EXTENSION_DIR_NAME))
 }
 
-fn manifest_version_from_archive(archive_path: &Path) -> Result<String, String> {
-    let file = fs::File::open(archive_path)
-        .map_err(|e| format!("Could not open the bundled ad blocker: {e}"))?;
-    let mut archive = zip::ZipArchive::new(file)
-        .map_err(|e| format!("The bundled ad blocker archive is invalid: {e}"))?;
-    let manifest = archive
-        .by_name("manifest.json")
-        .map_err(|e| format!("The bundled ad blocker has no manifest: {e}"))?;
-    let manifest: ExtensionManifest = serde_json::from_reader(manifest)
-        .map_err(|e| format!("The bundled ad blocker manifest is invalid: {e}"))?;
-    Ok(manifest.version)
-}
-
-fn installed_version(extension_dir: &Path) -> Option<String> {
-    let text = fs::read_to_string(extension_dir.join("manifest.json")).ok()?;
+fn installed_version(dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join("manifest.json")).ok()?;
     serde_json::from_str::<ExtensionManifest>(&text)
         .ok()
         .map(|manifest| manifest.version)
+}
+
+/// The already-downloaded uBlock Origin Lite folder, if any version is
+/// unpacked in app data. Launch paths only use the cache; downloads and
+/// update checks happen during install / runtime update.
+pub fn cached_extension() -> Option<PathBuf> {
+    let dir = extension_dir().ok()?;
+    installed_version(&dir).is_some().then_some(dir)
 }
 
 fn extract_archive(archive_path: &Path, destination: &Path) -> Result<(), String> {
@@ -77,14 +62,14 @@ fn extract_archive(archive_path: &Path, destination: &Path) -> Result<(), String
         .map_err(|e| format!("Could not create the ad blocker folder: {e}"))?;
 
     let file = fs::File::open(archive_path)
-        .map_err(|e| format!("Could not open the bundled ad blocker: {e}"))?;
+        .map_err(|e| format!("Could not open the downloaded ad blocker: {e}"))?;
     let mut archive = zip::ZipArchive::new(file)
-        .map_err(|e| format!("The bundled ad blocker archive is invalid: {e}"))?;
+        .map_err(|e| format!("The downloaded ad blocker archive is invalid: {e}"))?;
 
     for index in 0..archive.len() {
         let mut entry = archive
             .by_index(index)
-            .map_err(|e| format!("Could not read the bundled ad blocker: {e}"))?;
+            .map_err(|e| format!("Could not read the downloaded ad blocker: {e}"))?;
         let Some(relative_path) = entry.enclosed_name().map(|path| path.to_path_buf()) else {
             continue;
         };
@@ -105,25 +90,68 @@ fn extract_archive(archive_path: &Path, destination: &Path) -> Result<(), String
     }
 
     if !destination.join("manifest.json").is_file() {
-        return Err("The bundled ad blocker did not contain its manifest.".to_string());
+        return Err("The downloaded ad blocker did not contain its manifest.".to_string());
     }
     Ok(())
 }
 
-/// Ensure the bundled uBlock Origin Lite extension is available in app data.
-/// Its filter lists update together with the app's bundled extension version.
-pub fn ensure_installed() -> Result<Option<PathBuf>, String> {
-    let Some(archive_path) = bundled_archive() else {
-        return Ok(None);
-    };
-    let version = manifest_version_from_archive(&archive_path)?;
-    let extension_dir = util::app_data_dir()?
-        .join("extensions")
-        .join(EXTENSION_DIR_NAME);
-    if installed_version(&extension_dir).as_deref() == Some(version.as_str()) {
-        return Ok(Some(extension_dir));
+/// Download the latest uBlock Origin Lite archive from this repository and
+/// unpack it into app data, reporting progress as a tracked download.
+/// Re-downloads whenever the hosted version/checksum differs from the
+/// installed copy.
+pub async fn ensure_downloaded(
+    app: Option<&AppHandle>,
+    client: &reqwest::Client,
+    game_id: Option<&str>,
+) -> Result<PathBuf, String> {
+    let dir = extension_dir()?;
+    let (spec, from_remote) = resolve_spec(client, spec()).await;
+    if installed_version(&dir).as_deref() == Some(spec.version.as_str()) {
+        if marker_matches(spec.slug, &spec.version, &spec.sha256) {
+            return Ok(dir);
+        }
+        if !from_remote {
+            // Legacy install from before markers existed, and the hosted
+            // manifest is unreachable: adopt it instead of failing.
+            let _ = write_marker(spec.slug, &spec.version, &spec.sha256);
+            return Ok(dir);
+        }
     }
-
-    extract_archive(&archive_path, &extension_dir)?;
-    Ok(Some(extension_dir))
+    let run = async {
+        let archive = download_extension(app, client, &spec, game_id).await?;
+        emit_progress(
+            app,
+            &spec,
+            game_id,
+            "extracting",
+            0,
+            None,
+            "Extracting uBlock Origin Lite…",
+        );
+        let extract_dir = dir.clone();
+        tokio::task::spawn_blocking(move || extract_archive(&archive, &extract_dir))
+            .await
+            .map_err(|e| format!("Ad blocker extraction task failed: {e}"))??;
+        if installed_version(&dir).as_deref() != Some(spec.version.as_str()) {
+            return Err("The downloaded ad blocker has an unexpected version.".to_string());
+        }
+        write_marker(spec.slug, &spec.version, &spec.sha256)?;
+        emit_progress(
+            app,
+            &spec,
+            game_id,
+            "done",
+            0,
+            None,
+            "uBlock Origin Lite ready",
+        );
+        Ok(dir)
+    };
+    match run.await {
+        Ok(path) => Ok(path),
+        Err(err) => {
+            emit_progress(app, &spec, game_id, "error", 0, None, &err);
+            Err(err)
+        }
+    }
 }

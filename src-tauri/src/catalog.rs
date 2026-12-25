@@ -73,6 +73,9 @@ pub struct GameEntry {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Actual creator(s)/developer(s) shown as "Made by" on the game page.
+    #[serde(default)]
+    pub authors: Vec<String>,
     pub url: String,
     #[serde(default)]
     pub icon: String,
@@ -370,6 +373,7 @@ mod tests {
             id: "demo".to_string(),
             name: "Demo".to_string(),
             description: String::new(),
+            authors: Vec::new(),
             url: "https://example.com/play".to_string(),
             icon: icon.to_string(),
             app_icon: String::new(),
@@ -422,6 +426,7 @@ mod tests {
             id: "demo".to_string(),
             name: "Demo".to_string(),
             description: String::new(),
+            authors: Vec::new(),
             url: "https://example.com/play".to_string(),
             icon: String::new(),
             app_icon: String::new(),
@@ -483,6 +488,7 @@ mod tests {
             id: "demo".to_string(),
             name: "Demo".to_string(),
             description: String::new(),
+            authors: Vec::new(),
             url: "https://example.com/play".to_string(),
             icon: "not-a-url".to_string(),
             app_icon: String::new(),

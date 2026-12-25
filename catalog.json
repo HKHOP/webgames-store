@@ -4,42 +4,64 @@
     {
       "id": "2048",
       "name": "2048",
+      "authors": [
+        "Gabriele Cirulli"
+      ],
       "url": "https://play2048.co/",
       "block_ads": true
     },
     {
       "id": "hexgl",
       "name": "HexGL",
+      "authors": [
+        "BKcore"
+      ],
       "url": "https://hexgl.bkcore.com/play/",
       "block_ads": true
     },
     {
       "id": "krunker",
       "name": "Krunker.io",
+      "authors": [
+        "Yendis Entertainment"
+      ],
       "url": "https://krunker.io/",
       "block_ads": true
     },
     {
       "id": "slither",
       "name": "Slither.io",
+      "authors": [
+        "Steve Howse"
+      ],
       "url": "https://slither.io/",
       "block_ads": true
     },
     {
       "id": "a-dark-room",
       "name": "A Dark Room",
+      "authors": [
+        "Amir Rajan"
+      ],
       "url": "https://adarkroom.doublespeakgames.com/",
       "block_ads": true
     },
     {
       "id": "fluid-simulation",
       "name": "WebGL Fluid Simulation",
+      "authors": [
+        "Pavel Dobryakov"
+      ],
       "url": "https://paveldogreat.github.io/WebGL-Fluid-Simulation/",
       "block_ads": true
     },
     {
       "id": "bendy-and-the-ink-machine",
       "name": "Bendy and the Ink Machine",
+      "authors": [
+        "crackers",
+        "slqnt"
+      ],
       "description": "Web port on wasm.rip by crackers & slqnt.",
       "url": "https://wasm.rip/files/BATIM/index.html",
       "preview": "https://wasm.rip/img/batim.png",
@@ -49,6 +71,9 @@
     {
       "id": "miside",
       "name": "MiSide",
+      "authors": [
+        "crackers"
+      ],
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/miside/miside.html",
       "preview": "https://wasm.rip/img/miside.jpg",
@@ -58,6 +83,9 @@
     {
       "id": "baldi-s-basics-birthday-bash",
       "name": "Baldi's Basics Birthday Bash",
+      "authors": [
+        "crackers"
+      ],
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/birthdaybash/index.html",
       "preview": "https://wasm.rip/img/bdaybash.png",
@@ -67,6 +95,9 @@
     {
       "id": "boil-noodles-at-night",
       "name": "Boil Noodles at Night",
+      "authors": [
+        "sexyplankton"
+      ],
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/boilnoodles/index.html",
       "preview": "https://wasm.rip/img/noodle.png",
@@ -76,6 +107,9 @@
     {
       "id": "cuphead",
       "name": "Cuphead",
+      "authors": [
+        "crackers"
+      ],
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/cuphead/index.html",
       "preview": "https://wasm.rip/img/cuphead.png",
@@ -85,6 +119,9 @@
     {
       "id": "cheese-rolling",
       "name": "Cheese Rolling",
+      "authors": [
+        "sexyplankton"
+      ],
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/cheese-rolling/index.html",
       "preview": "https://wasm.rip/img/cheeserolling.png",
@@ -94,6 +131,9 @@
     {
       "id": "brotato-paws-n-claws",
       "name": "Brotato Paws n' Claws",
+      "authors": [
+        "dude"
+      ],
       "description": "Web port on wasm.rip by dude.",
       "url": "https://wasm.rip/files/bpac/index.html",
       "preview": "https://wasm.rip/img/bpac.png",
@@ -103,6 +143,9 @@
     {
       "id": "one-shot-world-machine-edition",
       "name": "One Shot: World Machine Edition",
+      "authors": [
+        "shayder"
+      ],
       "description": "Web port on wasm.rip by shayder.",
       "url": "https://wasm.rip/files/oneshot-wme/index.html",
       "preview": "https://wasm.rip/img/oneshot.jpg",
@@ -112,6 +155,9 @@
     {
       "id": "helltaker",
       "name": "Helltaker",
+      "authors": [
+        "shxyder"
+      ],
       "description": "Web port on wasm.rip by shxyder.",
       "url": "https://wasm.rip/files/Helltaker/helltaker.html",
       "preview": "https://wasm.rip/img/helltaker.png",
@@ -121,6 +167,9 @@
     {
       "id": "stardew-valley",
       "name": "Stardew Valley",
+      "authors": [
+        "cirsius"
+      ],
       "description": "Web port on wasm.rip by cirsius.",
       "url": "https://wasm.rip/files/stardewvalley/index.html",
       "preview": "https://wasm.rip/img/star.jpg",
@@ -130,6 +179,9 @@
     {
       "id": "dice-a-million",
       "name": "Dice A Million",
+      "authors": [
+        "NotRexed"
+      ],
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/diceAmillion/diceamillion.html",
       "preview": "https://wasm.rip/img/diceamillion.png",
@@ -139,6 +191,9 @@
     {
       "id": "the-man-from-the-window-2",
       "name": "The Man From The Window 2",
+      "authors": [
+        "dude"
+      ],
       "description": "Web port on wasm.rip by dude.",
       "url": "https://wasm.rip/files/MFDW2/index.html",
       "preview": "https://wasm.rip/img/The_Man_from_the_Window_2_29.webp",
@@ -148,6 +203,9 @@
     {
       "id": "fez",
       "name": "Fez",
+      "authors": [
+        "gurtmuncher"
+      ],
       "description": "Web port on wasm.rip by gurtmuncher.",
       "url": "https://wasm.rip/files/FEZ/fez.html",
       "preview": "https://wasm.rip/img/FEZ.png",
@@ -157,6 +215,9 @@
     {
       "id": "beatblock",
       "name": "Beatblock",
+      "authors": [
+        "sunsuke"
+      ],
       "description": "Web port on wasm.rip by sunsuke.",
       "url": "https://wasm.rip/files/beatblock/index.html",
       "preview": "https://wasm.rip/img/beatblock.jpg",
@@ -166,6 +227,9 @@
     {
       "id": "azahar",
       "name": "Azahar",
+      "authors": [
+        "sexyplankton"
+      ],
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/Azahar/index.html",
       "preview": "https://wasm.rip/img/aza.png",
@@ -175,6 +239,9 @@
     {
       "id": "happy-room",
       "name": "Happy Room",
+      "authors": [
+        "gurtmuncher"
+      ],
       "description": "Web port on wasm.rip by gurtmuncher.",
       "url": "https://wasm.rip/files/happy-room/index.html",
       "preview": "https://wasm.rip/img/happy-room.png",
@@ -184,6 +251,9 @@
     {
       "id": "inscryption",
       "name": "Inscryption",
+      "authors": [
+        "reeyuki"
+      ],
       "description": "Web port on wasm.rip by reeyuki.",
       "url": "https://wasm.rip/files/inscryption/index.html",
       "preview": "https://wasm.rip/img/insc.png",
@@ -193,6 +263,9 @@
     {
       "id": "lobotomy-corporation",
       "name": "Lobotomy Corporation",
+      "authors": [
+        "reeyuki"
+      ],
       "description": "Web port on wasm.rip by reeyuki.",
       "url": "https://wasm.rip/files/lob-corp/index.html",
       "preview": "https://wasm.rip/img/lob-corp.png",
@@ -202,6 +275,9 @@
     {
       "id": "ages-of-conflict",
       "name": "Ages of Conflict",
+      "authors": [
+        "sexyplankton"
+      ],
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/aoc/index.html",
       "preview": "https://wasm.rip/img/aoc.png",
@@ -211,6 +287,9 @@
     {
       "id": "while-true-learn",
       "name": "While True: Learn()",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/wtl/index.html",
       "preview": "https://wasm.rip/img/wtl.png",
@@ -220,6 +299,9 @@
     {
       "id": "plauge-inc",
       "name": "Plauge Inc",
+      "authors": [
+        "reeyuki"
+      ],
       "description": "Web port on wasm.rip by reeyuki.",
       "url": "https://wasm.rip/files/plauge/index.html",
       "preview": "https://wasm.rip/img/plauge.png",
@@ -229,6 +311,9 @@
     {
       "id": "granny-3",
       "name": "Granny 3",
+      "authors": [
+        "crax"
+      ],
       "description": "Web port on wasm.rip by crax.",
       "url": "https://wasm.rip/files/granny/granny3.html",
       "preview": "https://wasm.rip/img/granny3.png",
@@ -238,6 +323,9 @@
     {
       "id": "peak",
       "name": "PEAK",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/peak/PEAK.html",
       "preview": "https://wasm.rip/img/peak.png",
@@ -256,6 +344,9 @@
     {
       "id": "gta-3",
       "name": "GTA 3",
+      "authors": [
+        "shxyder"
+      ],
       "description": "Web port on wasm.rip by shxyder.",
       "url": "https://wasm.rip/files/gta3/index.html",
       "preview": "https://wasm.rip/img/gta3.png",
@@ -265,6 +356,9 @@
     {
       "id": "scp-containment-breach",
       "name": "SCP: Containment Breach",
+      "authors": [
+        "q8j"
+      ],
       "description": "Web port on wasm.rip by q8j.",
       "url": "https://wasm.rip/files/scp/index.html",
       "preview": "https://wasm.rip/img/scp.png",
@@ -274,6 +368,9 @@
     {
       "id": "clustertruck",
       "name": "ClusterTruck",
+      "authors": [
+        "NotRexed"
+      ],
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/ClusterTruck/clustertruck.html",
       "preview": "https://wasm.rip/img/ClusterTruck.png",
@@ -283,6 +380,9 @@
     {
       "id": "how-to-fish",
       "name": "How To Fish",
+      "authors": [
+        "NotRexed"
+      ],
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/HowToFish/HowToFish.html",
       "preview": "https://wasm.rip/img/fish.png",
@@ -292,6 +392,9 @@
     {
       "id": "global-strike-cs-1-6",
       "name": "Global Strike (CS 1.6)",
+      "authors": [
+        "crackers"
+      ],
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://wasm.rip/files/gstrike/index.html",
       "preview": "https://wasm.rip/img/cstrike.jpg",
@@ -301,6 +404,9 @@
     {
       "id": "lethal-company",
       "name": "Lethal Company",
+      "authors": [
+        "crax"
+      ],
       "description": "Web port on wasm.rip by crax.",
       "url": "https://wasm.rip/files/lethal/index.html",
       "preview": "https://wasm.rip/img/lethal.jpg",
@@ -310,6 +416,9 @@
     {
       "id": "crashout-crew",
       "name": "Crashout Crew",
+      "authors": [
+        "x8r"
+      ],
       "description": "Web port on wasm.rip by x8r.",
       "url": "https://wasm.rip/files/cc/index.html",
       "preview": "https://wasm.rip/img/cc.jpg",
@@ -319,6 +428,9 @@
     {
       "id": "rimworld",
       "name": "Rimworld",
+      "authors": [
+        "sexyplankton"
+      ],
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/rimworld/index.html",
       "preview": "https://wasm.rip/img/rim.png",
@@ -328,6 +440,9 @@
     {
       "id": "the-message-from-deep-space",
       "name": "The Message From Deep space",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/TMFDS/index.html",
       "preview": "https://wasm.rip/img/tmfds.jpg",
@@ -337,6 +452,9 @@
     {
       "id": "dude-stop",
       "name": "Dude, Stop",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/dudestop/index.html",
       "preview": "https://wasm.rip/img/dudestop.webp",
@@ -346,6 +464,9 @@
     {
       "id": "kerbal-space-program",
       "name": "Kerbal Space Program",
+      "authors": [
+        "crackers"
+      ],
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://ksp.ishotupa.school/",
       "preview": "https://wasm.rip/img/ksp.jpg",
@@ -355,6 +476,9 @@
     {
       "id": "hill-climb-racing",
       "name": "Hill Climb Racing",
+      "authors": [
+        "NotRexed"
+      ],
       "description": "Web port on wasm.rip by NotRexed.",
       "url": "https://wasm.rip/files/hcr/index.html",
       "preview": "https://wasm.rip/img/hcr.png",
@@ -364,6 +488,9 @@
     {
       "id": "toasterball",
       "name": "Toasterball",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/toasterball/index.html",
       "preview": "https://wasm.rip/img/toasterball.png",
@@ -373,6 +500,9 @@
     {
       "id": "superflight",
       "name": "Superflight",
+      "authors": [
+        "zay"
+      ],
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/superflight/index.html",
       "preview": "https://wasm.rip/img/superflight.png",
@@ -382,6 +512,9 @@
     {
       "id": "keep-talking-and-nobody-explodes",
       "name": "Keep Talking And Nobody Explodes",
+      "authors": [
+        "zay"
+      ],
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/ktane/index.html",
       "preview": "https://wasm.rip/img/ktane.png",
@@ -391,6 +524,9 @@
     {
       "id": "horsey-game",
       "name": "Horsey Game",
+      "authors": [
+        "woahhcrackers"
+      ],
       "description": "Web port on wasm.rip by crackers.",
       "url": "https://woahhcrackers.github.io/HorseyGameWeb",
       "preview": "https://wasm.rip/img/horsey.jpg",
@@ -400,6 +536,9 @@
     {
       "id": "there-is-no-game-wrong-dimension",
       "name": "There Is No Game: Wrong Dimension",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/ting-wd/index.html",
       "preview": "https://wasm.rip/img/ting-wd.jpg",
@@ -409,6 +548,9 @@
     {
       "id": "papers-please",
       "name": "Papers, Please",
+      "authors": [
+        "dasher"
+      ],
       "description": "Web port on wasm.rip by dasher.",
       "url": "https://wasm.rip/files/papersplease/index.html",
       "preview": "https://wasm.rip/img/papersplease.jpg",
@@ -418,6 +560,9 @@
     {
       "id": "meccha-chameleon",
       "name": "Meccha Chameleon",
+      "authors": [
+        "crax"
+      ],
       "description": "Web port on wasm.rip by crax.",
       "url": "https://wasm.rip/files/meccha-chameleon/index.html",
       "preview": "https://wasm.rip/img/meccha-chameleon.webp",
@@ -427,6 +572,9 @@
     {
       "id": "bloons-td-6",
       "name": "Bloons TD 6",
+      "authors": [
+        "sexyplankton"
+      ],
       "description": "Web port on wasm.rip by sexyplankton.",
       "url": "https://wasm.rip/files/btd6/index.html",
       "preview": "https://wasm.rip/img/btd6.jpg",
@@ -436,6 +584,9 @@
     {
       "id": "the-stanley-parable-ultra-deluxe",
       "name": "The Stanley Parable: Ultra Deluxe",
+      "authors": [
+        "apollo"
+      ],
       "description": "Web port on wasm.rip by apollo.",
       "url": "https://wasm.rip/files/stanley/index.html",
       "preview": "https://wasm.rip/img/stanley.jpg",
@@ -445,6 +596,9 @@
     {
       "id": "please-don-t-touch-anything-3d",
       "name": "Please, Don't Touch Anything 3D",
+      "authors": [
+        "apollo"
+      ],
       "description": "Web port on wasm.rip by apollo.",
       "url": "https://wasm.rip/files/pdta3d/index.html",
       "preview": "https://wasm.rip/img/pdta3d.jpg",
@@ -454,6 +608,9 @@
     {
       "id": "mouthwashing",
       "name": "Mouthwashing",
+      "authors": [
+        "apollo"
+      ],
       "description": "Web port on wasm.rip by apollo.",
       "url": "https://wasm.rip/files/mouthwashing/index.html",
       "preview": "https://wasm.rip/img/mouthwashing.jpg",
@@ -463,6 +620,9 @@
     {
       "id": "rocket-league",
       "name": "Rocket League",
+      "authors": [
+        "zay"
+      ],
       "description": "Web port on wasm.rip by zay.",
       "url": "https://wasm.rip/files/rocketleague/index.html",
       "preview": "https://wasm.rip/img/rocketleague.jpg",
@@ -472,6 +632,9 @@
     {
       "id": "eaglercraft",
       "name": "EaglerCraft",
+      "authors": [
+        "lax1dude"
+      ],
       "url": "https://eaglercraft.com/play",
       "block_ads": true
     },
@@ -485,6 +648,9 @@
     {
       "id": "surfd",
       "name": "Surfd",
+      "authors": [
+        "@0yield"
+      ],
       "url": "https://surfd.net/",
       "icon": "https://images.weserv.nl/?url=icons.duckduckgo.com/ip3/surfd.net.ico&output=png&w=256&h=256",
       "block_ads": true
@@ -492,12 +658,18 @@
     {
       "id": "crash-bash",
       "name": "Crash Bash",
+      "authors": [
+        "crashbashapp"
+      ],
       "url": "https://crashbash.app/",
       "block_ads": true
     },
     {
       "id": "wasm-doom",
       "name": "WebSockets Wasm Doom",
+      "authors": [
+        "Cloudflare"
+      ],
       "url": "https://silentspacemarine.com/",
       "block_ads": true
     },
@@ -510,6 +682,9 @@
     {
       "id": "half-life-xash3d",
       "name": "Half-Life (Xash3D)",
+      "authors": [
+        "Xash3D FWGS"
+      ],
       "description": "Half-Life in your browser powered by Xash3D FWGS.",
       "url": "https://pixelsuft.github.io/hl/xash.html#150",
       "preview": "https://shared.steamstatic.com/store_item_assets/steam/apps/70/capsule_616x353.jpg",
@@ -530,24 +705,36 @@
     {
       "id": "quake-2",
       "name": "Quake II",
+      "authors": [
+        "pieter.com"
+      ],
       "url": "https://q2.pieter.com/",
       "block_ads": true
     },
     {
       "id": "quake-3",
       "name": "Quake III Arena",
+      "authors": [
+        "pieter.com"
+      ],
       "url": "https://q3.pieter.com/",
       "block_ads": true
     },
     {
       "id": "return-to-castle-wolfenstein",
       "name": "Return to Castle Wolfenstein",
+      "authors": [
+        "pieter.com"
+      ],
       "url": "https://rtcw.pieter.com/",
       "block_ads": true
     },
     {
       "id": "skate-3",
       "name": "Skate 3 (Fan Game)",
+      "authors": [
+        "aaddpp"
+      ],
       "url": "https://skate.aaddpp.lol/",
       "icon": "https://cdn2.steamgriddb.com/icon/dcf0c06522a3c86c78bea8dc47433933.png",
       "preview": "https://media.contentapi.ea.com/content/dam/gin/images/2017/01/skate-3-key-art.jpg.adapt.crop16x9.1080p.jpg",
@@ -562,6 +749,9 @@
     {
       "id": "simpsons-hit-and-run",
       "name": "The Simpsons: Hit & Run",
+      "authors": [
+        "cjoseph"
+      ],
       "description": "The Simpsons: Hit & Run running in WebAssembly.",
       "url": "https://shar-wasm.cjoseph.workers.dev/?skipmovie",
       "preview": "https://images.weserv.nl/?url=wasmarcade.com/og/hit-and-run.jpg",
@@ -578,6 +768,9 @@
     {
       "id": "gta-5",
       "name": "Grand Theft Auto V",
+      "authors": [
+        "wasmarcade"
+      ],
       "url": "https://wasmarcade.com/gta-5",
       "icon": "https://cdn2.steamgriddb.com/icon/84ddfb34126fc3a48ee38d7044e87276/32/256x256.png",
       "preview": "https://shared.steamstatic.com/store_item_assets/steam/apps/271590/capsule_616x353.jpg",

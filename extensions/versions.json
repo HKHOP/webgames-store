@@ -1,0 +1,12 @@
+{
+  "ublock-origin-lite": {
+    "version": "2026.1224.1156",
+    "sha256": "aa92d85e1009ac11a1b18606bf4b43ced278afe4466c271605cfd39d6d660ead",
+    "file": "ublock-origin-lite.zip"
+  },
+  "ignore-x-frame-options": {
+    "version": "1",
+    "sha256": "0f912f4b323afa3014c47be3b575319430fd180a5c60af89430b3aa1c7676d76",
+    "file": "ignore-x-frame-options.crx"
+  }
+}

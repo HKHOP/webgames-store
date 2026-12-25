@@ -15,7 +15,13 @@ const REPO: &str = "HKHOP/webgames-store";
 struct Release {
     tag_name: String,
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     body: String,
+    /// Set by the web fallback when the rendered release page contains a
+    /// forced-update marker (the API path uses `name`/`body` instead).
+    #[serde(default)]
+    forced_hint: bool,
     #[serde(default)]
     published_at: String,
     #[serde(default)]
@@ -37,6 +43,9 @@ pub struct UpdateInfo {
     pub current_version: String,
     pub latest_version: String,
     pub available: bool,
+    /// True when the release is marked forced (see `release_is_forced`):
+    /// the store locks installs/repairs until the user updates.
+    pub forced: bool,
     pub notes: String,
     pub published_at: String,
     pub release_url: String,
@@ -89,6 +98,19 @@ fn pick_asset(assets: &[ReleaseAsset]) -> Option<ReleaseAsset> {
     candidates.first().map(|a| (*a).clone())
 }
 
+/// A release is forced when its title contains "forced" or its notes
+/// contain an explicit marker (`[forced]`, `forced-update`, or an HTML
+/// comment). Mark the release notes with `<!-- forced-update -->` to force
+/// every older build to update before installing/repairing again.
+fn release_is_forced(name: &str, body: &str) -> bool {
+    let title = name.to_lowercase();
+    let notes = body.to_lowercase();
+    title.contains("forced")
+        || notes.contains("[forced]")
+        || notes.contains("forced-update")
+        || notes.contains("<!-- forced")
+}
+
 fn release_to_info(release: Release) -> UpdateInfo {
     let current = current_version().to_string();
     let latest = release
@@ -97,6 +119,8 @@ fn release_to_info(release: Release) -> UpdateInfo {
         .trim_start_matches(['v', 'V'])
         .to_string();
     let available = !latest.is_empty() && runtime::is_newer(&latest, &current);
+    let forced =
+        available && (release.forced_hint || release_is_forced(&release.name, &release.body));
     let asset = pick_asset(&release.assets);
     UpdateInfo {
         current_version: current,
@@ -106,6 +130,7 @@ fn release_to_info(release: Release) -> UpdateInfo {
             latest
         },
         available,
+        forced,
         notes: release.body,
         published_at: release.published_at,
         release_url: release.html_url,
@@ -211,6 +236,12 @@ async fn check_web(client: &reqwest::Client) -> Result<UpdateInfo, String> {
         }
     })?;
 
+    let page_html = response.text().await.unwrap_or_default();
+    let page_lower = page_html.to_lowercase();
+    let forced_hint = page_lower.contains("forced-update")
+        || page_lower.contains("[forced]")
+        || page_lower.contains("<!-- forced");
+
     let expanded_url = format!("https://github.com/{REPO}/releases/expanded_assets/{tag}");
     let mut assets = Vec::new();
     if let Ok(resp) = client
@@ -228,6 +259,8 @@ async fn check_web(client: &reqwest::Client) -> Result<UpdateInfo, String> {
 
     let release = Release {
         tag_name: tag.clone(),
+        name: String::new(),
+        forced_hint,
         body: String::new(),
         published_at: String::new(),
         html_url: format!("https://github.com/{REPO}/releases/tag/{tag}"),

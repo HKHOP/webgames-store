@@ -196,21 +196,29 @@ fn start_embed_server(id: &str, html: String) -> Result<u16, String> {
 
 fn start_title_reporter() -> Result<(u16, Arc<Mutex<String>>), String> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|e| format!("Could not start the game title reporter: {e}"))?;
+        .map_err(|e| format!("Could not start the game bridge: {e}"))?;
     let port = listener
         .local_addr()
-        .map_err(|e| format!("Could not inspect the game title reporter port: {e}"))?
+        .map_err(|e| format!("Could not inspect the game bridge port: {e}"))?
         .port();
     let latest = Arc::new(Mutex::new(String::new()));
     let shared = Arc::clone(&latest);
     std::thread::spawn(move || {
         for incoming in listener.incoming() {
             let Ok(mut stream) = incoming else { continue };
-            let mut request = [0u8; 4096];
+            let mut request = [0u8; 16384];
             let Ok(count) = stream.read(&mut request) else { continue };
             let line = String::from_utf8_lossy(&request[..count]);
-            if let Some(path) = line.lines().next().and_then(|line| line.split_whitespace().nth(1)) {
-                if let Some(encoded) = path.split("title=").nth(1).and_then(|v| v.split('&').next()) {
+            if let Some(target) = line.lines().next().and_then(|line| line.split_whitespace().nth(1)) {
+                let (path, query) = target.split_once('?').unwrap_or((target, ""));
+                if path == "/open" {
+                    if let Some(encoded) = query_value(query, "url") {
+                        let url = decode_url_component(encoded);
+                        if is_http_url(&url) {
+                            open_external_url(url);
+                        }
+                    }
+                } else if let Some(encoded) = query_value(query, "title") {
                     let title = decode_url_component(encoded);
                     let title = title.trim();
                     if !title.is_empty() {
@@ -228,14 +236,94 @@ fn start_title_reporter() -> Result<(u16, Arc<Mutex<String>>), String> {
     Ok((port, latest))
 }
 
+fn query_value<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    query.split('&').find_map(|part| {
+        let (name, value) = part.split_once('=')?;
+        (name == key).then_some(value)
+    })
+}
+
+fn is_http_url(value: &str) -> bool {
+    reqwest::Url::parse(value)
+        .map(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+        .unwrap_or(false)
+}
+
+fn open_external_url(url: String) {
+    std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        {
+            use std::process::Stdio;
+            for (program, args) in [("xdg-open", &[][..]), ("gio", &["open"][..])] {
+                let mut cmd = Command::new(program);
+                cmd.args(args).arg(&url);
+                // The AppImage runtime prepends its bundled libraries to
+                // LD_LIBRARY_PATH; don't leak them into the host browser.
+                cmd.env_remove("LD_LIBRARY_PATH");
+                cmd.stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                if let Ok(status) = cmd.status() {
+                    if status.success() {
+                        return;
+                    }
+                }
+            }
+            util::log_launch_error("external-link", &format!("Could not open URL in the default browser: {url}"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::process::Stdio;
+            let _ = Command::new("open")
+                .arg(&url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::UI::Shell::ShellExecuteW;
+            use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+            let operation: Vec<u16> = "open\0".encode_utf16().collect();
+            let file: Vec<u16> = std::ffi::OsStr::new(&url)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                ShellExecuteW(
+                    std::ptr::null_mut(),
+                    operation.as_ptr(),
+                    file.as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    SW_SHOWNORMAL,
+                );
+            }
+        }
+    });
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn decode_url_component(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Ok(hex) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
-                decoded.push(hex);
+            if let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+            {
+                decoded.push((high << 4) | low);
                 index += 3;
                 continue;
             }
@@ -389,13 +477,12 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
     cmd.arg(format!("--user-data-dir={}", profile.to_string_lossy()));
     let mut extensions: Vec<PathBuf> = Vec::new();
     if game.entry.block_ads {
-        match crate::adblock::ensure_installed() {
-            Ok(Some(extension)) => extensions.push(extension),
-            Ok(None) => util::log_launch_error(
+        match crate::adblock::cached_extension() {
+            Some(extension) => extensions.push(extension),
+            None => util::log_launch_error(
                 id,
-                "Ad blocking is enabled for this game, but the bundled uBlock Origin Lite files are unavailable.",
+                "Ad blocking is enabled for this game, but uBlock Origin Lite has not been downloaded yet. Reinstall or repair the game from the store to download it.",
             ),
-            Err(err) => util::log_launch_error(id, &format!("Could not prepare uBlock Origin Lite: {err}")),
         }
     }
     let stale = dir.join("embed-ext");
@@ -403,11 +490,11 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(stale);
     }
     if game.entry.embed && game.entry.embed_ignore_x_frame {
-        match crate::xframe::ensure_installed() {
-            Ok(extension) => extensions.push(extension),
-            Err(err) => util::log_launch_error(
+        match crate::xframe::cached_extension() {
+            Some(extension) => extensions.push(extension),
+            None => util::log_launch_error(
                 id,
-                &format!("Could not prepare the X-Frame-Options extension: {err}"),
+                "The X-Frame-Options extension has not been downloaded yet. Reinstall or repair the game from the store to download it.",
             ),
         }
     }
@@ -436,6 +523,13 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
         Err(err) => util::log_launch_error(
             id,
             &format!("Could not prepare the fixed window title extension: {err}"),
+        ),
+    }
+    match crate::external_links::prepare_extension(&dir, title_reporter_port) {
+        Ok(extension) => extensions.push(extension),
+        Err(err) => util::log_launch_error(
+            id,
+            &format!("Could not prepare the external links extension: {err}"),
         ),
     }
     if !extensions.is_empty() {
@@ -565,6 +659,7 @@ mod tests {
             id: "gta-5".to_string(),
             name: "Grand Theft Auto V \"Test\"".to_string(),
             description: String::new(),
+            authors: Vec::new(),
             url: "https://wasmarcade.com/gta-5?a=1".to_string(),
             icon: String::new(),
             app_icon: String::new(),

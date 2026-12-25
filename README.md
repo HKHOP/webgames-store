@@ -20,9 +20,10 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Automatically updated to the latest Stable version when a newer one is available (games are relinked and old cached versions are cleaned up)
   - Cache size can be inspected and cleaned from Settings
 - **Per-game ad blocking**: catalog entries can opt out with `"block_ads": false`; games with blocking enabled load the MV3 uBlock Origin Lite extension from the app data extension folder
-- **uBlock Origin Lite**: the official Chromium MV3 build is bundled with the app, unpacked into app data on first game launch, and refreshed when the app ships a newer extension version. Its default enabled rulesets block common ads and trackers. The extension is GPL-3.0; its license and upstream source revisions are included under `src-tauri/resources/`.
+- **uBlock Origin Lite**: the Chromium MV3 build is downloaded from this repository's `extensions/` folder (checksum-pinned, tracked in Downloads) during install/repair and unpacked into app data. Its default enabled rulesets block common ads and trackers. The extension is GPL-3.0; its license and upstream source revisions are included under `extensions/`.
 - **Discord Rich Presence**: while a game is running, the launcher shows the catalog game name and artwork, with the current page title on the second line, and clears it when the game window closes. The game window title stays fixed to the catalog game name while pages navigate. Works whenever a local Discord client is running; if Discord is closed, games launch normally without presence.
 - **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
+  - Links and popups that would open a new Chromium tab or window are intercepted and opened in the system default browser instead
   - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall, using the game page's PWA or favicon icon
   - The game window's app id/class matches its desktop entry, so the game icon is also used in the titlebar and taskbar
   - Shortcuts invoke `webgames-store` from `PATH` rather than embedding the app's location; the app/installer registers the command, so moving the app does not break shortcuts
@@ -31,9 +32,10 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Launches games with WebGPU and GPU rasterization enabled (`--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`, `--enable-gpu-rasterization`, `--force-high-performance-gpu`)
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
   - Linux: uses NVIDIA PRIME render offload variables on NVIDIA systems, or `DRI_PRIME=1` for Mesa hybrid graphics; game windows run through XWayland (`--ozone-platform=x11`) with Vulkan enabled so WebGPU works on hybrid Intel/NVIDIA Wayland desktops (Chrome's native Wayland Vulkan/shared-image path fails across GPUs and leaves WebGPU canvases black)
-- **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management
+- **Downloads page**: Steam-style download manager in the sidebar with live percentage, bytes downloaded, speed, ETA, a 30-second speed graph, queue, total speed, and recent completed/failed history (each entry can be dismissed, or cleared all at once) for game installs, Chromium runtime downloads, and store updates
+- **Store UI**: search, library, install/repair/uninstall, download progress, runtime update banner, settings with storage/runtime management; the store grid is lazy-loaded in batches as you scroll (already-loaded cards stay mounted, so scrolling back up does not reload or bounce)
 - **Running-game detection**: the store scans system processes for each installed game's own Chromium runtime/profile on Linux and Windows. While a game is running, its Play button becomes **Close game** (even after closing and reopening the store, or launching from a desktop/Start Menu shortcut), and launching the same game again is refused until it is closed.
-- **Updater**: Settings checks GitHub releases for a newer version (and a check runs quietly on startup, showing a notification when one is available). On Linux it downloads the new AppImage, starts it, and exits so the new version takes over; on Windows it runs the NSIS installer silently and reopens the app.
+- **Updater**: Settings checks GitHub releases for a newer version (and a check runs quietly on startup, showing a notification when one is available). On Linux it downloads the new AppImage, starts it, and exits so the new version takes over; on Windows it runs the NSIS installer silently and reopens the app. A release marked forced (title contains “forced”, or notes contain `[forced]` / `forced-update` / `<!-- forced-update -->`) locks the store: a popup offers **Update now** / **Later**, and until updated, installing, repairing, and runtime downloads are blocked (a banner with Update now stays up) while playing and uninstalling keep working.
 - **Installers**:
   - **Linux AppImage**: single-file bundle. On launch it installs itself to `~/Applications/WebGames_Store.AppImage` (replacing the previous copy, so running a new AppImage updates the installed version), registers `~/.local/bin/webgames-store` to launch that installed copy, adds `~/.local/bin` to your PATH (if needed), and installs the app-menu entry, Desktop shortcut, and multi-size icon under `~/.local/share`. The desktop entry and GTK app id both use `com.hkhop.webgamesstore`, so KDE/Wayland associates the window with the entry and shows the icon in the taskbar.
   - **Windows NSIS installer**: lightweight per-user installer (~4 MB, no admin required) that installs to `%LOCALAPPDATA%\WebGames Store`, adds the install directory to the user `PATH`, creates desktop and Start Menu shortcuts, and cleans up the `PATH` entry on uninstall. WebView2 uses the lightweight download bootstrapper (already present on Windows 10/11). The app also maintains a `webgames-store.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps` so the command works even if the executable is moved.
@@ -58,7 +60,7 @@ Run `WebGames Store_0.1.0_x64-setup.exe` (output in `src-tauri/target/x86_64-pc-
 
 ## Catalog format
 
-Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, and the game's `url`; cover art, icons, and descriptions are loaded from that URL's own link preview at runtime and cached locally in `link-preview-cache.json`. Optional `icon` and `preview` fields override the page artwork with your own links, and `description` acts as a fallback when a page does not expose preview metadata:
+Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, and the game's `url`; cover art, icons, and descriptions are loaded from that URL's own link preview at runtime and cached locally in `link-preview-cache.json`. Optional `icon` and `preview` fields override the page artwork with your own links, `description` acts as a fallback when a page does not expose preview metadata, and `authors` lists the game's actual creator(s)/developer(s) shown as “Made by” on the game page:
 
 ```json
 {
@@ -67,6 +69,7 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
     {
       "id": "2048",
       "name": "2048",
+      "authors": ["Gabriele Cirulli"],
       "url": "https://play2048.co/",
       "block_ads": true
     }
@@ -87,7 +90,7 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `embed_sandbox` | no | Optional `sandbox` attribute value for embedded games |
 | `embed_allow` | no | Optional `allow` permissions policy value for embedded games |
 | `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
-| `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), downloads and caches the Chrome Web Store **Ignore X-Frame-Options** extension (`ammjifkhlacaphegobaekhnapdjmeclo`) into app data and loads it for the game profile. Supplemental static rules add `Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless` to `sub_frame` responses so the wrapped page loads and stays cross-origin isolated inside the local COOP/COEP iframe |
+| `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), downloads and caches the **Ignore X-Frame-Options** extension from this repository's `extensions/` folder (checksum-pinned, tracked in Downloads) into app data and loads it for the game profile. Supplemental static rules add `Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless` to `sub_frame` responses so the wrapped page loads and stays cross-origin isolated inside the local COOP/COEP iframe |
 | `focus_iframe` | no | Defaults to `false`; opens the game page directly and loads a small content-script extension that starts the page's game iframe and hides the rest of the site chrome so the iframe fills the window. Useful for sites whose own top-level page provides COOP/COEP isolation |
 
 ## Development

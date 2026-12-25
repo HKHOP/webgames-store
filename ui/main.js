@@ -10,7 +10,12 @@ const icons = {
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
   clean: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-4"/><path d="M9 11l4 4"/><path d="M13.5 6.5l4 4"/><path d="M6 14l4-4 6 6-2 2-8 2z"/><path d="M14 6l2-2a2.8 2.8 0 0 1 4 4l-2 2"/></svg>`,
   external: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.3 4.3L19 7"/></svg>`,
+  cross: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>`,
 };
+
+const DOWNLOAD_HISTORY_KEY = 'webgames-store.download-history.v1';
+const DOWNLOAD_GRAPH_POINTS = 60;
 
 const state = {
   catalog: [],
@@ -25,6 +30,11 @@ const state = {
   search: '',
   installing: {},
   installProgress: {},
+  storeLoadedCount: 0,
+  storeSearchKey: null,
+  storeCatalogSignature: '',
+  downloads: {},
+  downloadHistory: [],
   uninstalling: null,
   launching: {},
   stopping: null,
@@ -39,6 +49,8 @@ const state = {
   updateError: null,
   updateProgress: null,
   updateHandoff: false,
+  forcedDismissedVersion: '',
+  forcedPromptOpen: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -77,6 +89,22 @@ function formatBytes(bytes) {
     unit += 1;
   } while (value >= 1024 && unit < units.length - 1);
   return `${value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${units[unit]}`;
+}
+
+function formatSpeed(bytesPerSecond) {
+  const value = Number(bytesPerSecond) || 0;
+  if (value <= 0) return '0 B/s';
+  return `${formatBytes(value)}/s`;
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `${total}s`;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  return `${minutes}m ${String(secs).padStart(2, '0')}s`;
 }
 
 function formatDate(unixSeconds) {
@@ -157,6 +185,601 @@ function progressLabel(p, game) {
   }
 }
 
+function gameIconUrl(game) {
+  if (!game) return '';
+  return hasText(game.app_icon) ? game.app_icon : hasText(game.icon) ? game.icon : '';
+}
+
+function loadDownloadHistory() {
+  try {
+    const raw = localStorage.getItem(DOWNLOAD_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry) => entry && typeof entry.title === 'string')
+      .slice(0, 30)
+      .map((entry, index) =>
+        entry.id ? entry : { ...entry, id: `legacy:${index}:${entry.completedAt || 0}` }
+      );
+  } catch (_) {
+    return [];
+  }
+}
+
+function dismissDownloadHistory(id) {
+  if (!id) return;
+  const next = state.downloadHistory.filter((entry) => entry.id !== id);
+  if (next.length === state.downloadHistory.length) return;
+  const main = $('#main-scroll');
+  const scrollTop = main ? main.scrollTop : 0;
+  state.downloadHistory = next;
+  saveDownloadHistory();
+  renderDownloads();
+  if (main) main.scrollTop = scrollTop;
+}
+
+function clearDownloadHistory() {
+  if (!state.downloadHistory.length) return;
+  const main = $('#main-scroll');
+  const scrollTop = main ? main.scrollTop : 0;
+  state.downloadHistory = [];
+  saveDownloadHistory();
+  renderDownloads();
+  if (main) main.scrollTop = scrollTop;
+}
+
+function saveDownloadHistory() {
+  state.downloadHistory = state.downloadHistory.slice(0, 30);
+  try {
+    localStorage.setItem(DOWNLOAD_HISTORY_KEY, JSON.stringify(state.downloadHistory));
+  } catch (_) {}
+}
+
+function downloadKindLabel(kind) {
+  if (kind === 'runtime') return 'Chromium runtime';
+  if (kind === 'update') return 'Store update';
+  if (kind === 'extension') return 'Extension';
+  return 'Game install';
+}
+
+function newDownloadTask(init) {
+  return {
+    id: init.id,
+    kind: init.kind || 'install',
+    gameId: init.gameId || null,
+    version: init.version || null,
+    title: init.title || 'Download',
+    subtitle: init.subtitle || '',
+    icon: init.icon || '',
+    stage: init.stage || 'starting',
+    message: init.message || '',
+    downloaded: Number(init.downloaded) || 0,
+    total: init.total || null,
+    speed: 0,
+    startedAt: init.startedAt || Date.now(),
+    updatedAt: Date.now(),
+    lastProgressAt: 0,
+    lastDownloaded: 0,
+    byteSamples: [],
+    graphSamples: new Array(DOWNLOAD_GRAPH_POINTS).fill(0),
+  };
+}
+
+function updateDownloadBadge() {
+  const count = Object.keys(state.downloads).length;
+  const badge = $('#downloads-count');
+  if (badge) {
+    badge.textContent = String(count);
+    badge.classList.toggle('active-download', count > 0);
+  }
+  const button = document.querySelector('.nav-item[data-view="downloads"]');
+  if (button) button.classList.toggle('has-downloads', count > 0);
+}
+
+function beginDownloadTask(init) {
+  const task = newDownloadTask(init);
+  state.downloads[task.id] = task;
+  updateDownloadBadge();
+  if (state.view === 'downloads') renderDownloads();
+  return task;
+}
+
+function taskIdForProgress(p) {
+  if (p.kind === 'install' && p.game_id) return `install:${p.game_id}`;
+  if (p.kind === 'runtime') return `runtime:${p.version || 'latest'}`;
+  if (p.kind === 'update') return `update:${p.version || 'store'}`;
+  if (p.kind === 'extension') return `extension:${p.version || 'extension'}`;
+  return `${p.kind || 'task'}:${p.game_id || p.version || 'current'}`;
+}
+
+function ensureDownloadTask(p, taskId) {
+  if (state.downloads[taskId]) return state.downloads[taskId];
+  if (p.kind === 'install' && p.game_id) {
+    const game = findGame(p.game_id) || findInstalled(p.game_id);
+    const installed = Boolean(findInstalled(p.game_id));
+    return beginDownloadTask({
+      id: taskId,
+      kind: 'install',
+      gameId: p.game_id,
+      version: p.version || null,
+      title: game?.name || p.game_id,
+      subtitle: installed ? 'Repairing game' : 'Installing game',
+      icon: gameIconUrl(game),
+      stage: p.stage || 'starting',
+      message: p.message || '',
+      downloaded: p.downloaded || 0,
+      total: p.total || null,
+    });
+  }
+  if (p.kind === 'runtime') {
+    const version = p.version || '';
+    return beginDownloadTask({
+      id: taskId,
+      kind: 'runtime',
+      version: version || null,
+      title: version ? `Chromium runtime ${version}` : 'Chromium runtime',
+      subtitle: 'Runtime update',
+      stage: p.stage || 'starting',
+      message: p.message || '',
+      downloaded: p.downloaded || 0,
+      total: p.total || null,
+    });
+  }
+  if (p.kind === 'update') {
+    const version = p.version || '';
+    return beginDownloadTask({
+      id: taskId,
+      kind: 'update',
+      version: version || null,
+      title: version ? `WebGames Store ${version}` : 'WebGames Store',
+      subtitle: 'Store update',
+      stage: p.stage || 'starting',
+      message: p.message || '',
+      downloaded: p.downloaded || 0,
+      total: p.total || null,
+    });
+  }
+  if (p.kind === 'extension') {
+    const titles = {
+      'ublock-origin-lite': 'uBlock Origin Lite',
+      'ignore-x-frame-options': 'Ignore X-Frame-Options',
+    };
+    return beginDownloadTask({
+      id: taskId,
+      kind: 'extension',
+      version: p.version || null,
+      title: titles[p.version] || 'Extension',
+      subtitle: 'Extension download',
+      stage: p.stage || 'starting',
+      message: p.message || '',
+      downloaded: p.downloaded || 0,
+      total: p.total || null,
+    });
+  }
+  return beginDownloadTask({
+    id: taskId,
+    kind: p.kind || 'install',
+    title: p.kind === 'runtime' ? 'Chromium runtime' : 'Download',
+    stage: p.stage || 'starting',
+    message: p.message || '',
+  });
+}
+
+function updateTaskSpeed(task, now) {
+  const samples = task.byteSamples;
+  while (samples.length > 1 && now - samples[0].t > 4000) samples.shift();
+  if (samples.length < 2) {
+    task.speed = 0;
+    return;
+  }
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  const dt = (last.t - first.t) / 1000;
+  if (dt < 0.15) {
+    task.speed = 0;
+    return;
+  }
+  const instantaneous = Math.max(0, (last.bytes - first.bytes) / dt);
+  task.speed = task.speed > 0 ? task.speed * 0.45 + instantaneous * 0.55 : instantaneous;
+}
+
+function setDownloadingProgress(task, p, now) {
+  const downloaded = Math.max(0, Number(p.downloaded) || 0);
+  const total = p.total || task.total || null;
+  if (
+    task.stage !== 'downloading' ||
+    downloaded < task.lastDownloaded ||
+    task.byteSamples.length === 0
+  ) {
+    task.byteSamples = [];
+    task.speed = 0;
+  }
+  task.stage = 'downloading';
+  task.downloaded = downloaded;
+  task.total = total;
+  task.message = p.message || task.message;
+  task.version = p.version || task.version;
+  task.updatedAt = now;
+  task.lastProgressAt = now;
+  task.lastDownloaded = downloaded;
+  task.byteSamples.push({ t: now, bytes: downloaded });
+  updateTaskSpeed(task, now);
+}
+
+function downloadPercent(task) {
+  if (!task) return null;
+  if (task.stage === 'downloading') {
+    if (!task.total) return null;
+    return Math.min(100, Math.round((task.downloaded / task.total) * 100));
+  }
+  if (['extracting', 'linking', 'installing'].includes(task.stage)) {
+    return task.total ? 100 : null;
+  }
+  return null;
+}
+
+function downloadBytesText(task) {
+  if (task.total) return `${formatBytes(task.downloaded)} / ${formatBytes(task.total)}`;
+  if (task.downloaded) return formatBytes(task.downloaded);
+  return '—';
+}
+
+function downloadStatusText(task) {
+  switch (task.stage) {
+    case 'starting':
+      return task.message || 'Preparing download…';
+    case 'downloading':
+      return task.message || 'Downloading…';
+    case 'extracting':
+      return task.message || 'Extracting files…';
+    case 'linking':
+      return task.message || (task.kind === 'install' ? 'Installing game files…' : 'Applying update…');
+    case 'installing':
+      return task.message || 'Installing update…';
+    default:
+      return task.message || 'Working…';
+  }
+}
+
+function downloadEtaSeconds(task) {
+  if (task.stage !== 'downloading' || !task.total || !task.speed || task.speed <= 0) return null;
+  const remaining = task.total - task.downloaded;
+  if (remaining <= 0) return 0;
+  return remaining / task.speed;
+}
+
+function completeDownloadTask(taskId, finalMessage) {
+  const task = state.downloads[taskId];
+  if (!task) return;
+  const now = Date.now();
+  state.downloadHistory.unshift({
+    id: `${task.id}:${now}`,
+    kind: task.kind,
+    title: task.title,
+    subtitle: task.subtitle || downloadKindLabel(task.kind),
+    version: task.version,
+    status: 'completed',
+    size: task.total || task.downloaded || 0,
+    completedAt: now,
+    message: finalMessage || task.message || 'Completed',
+    icon: task.icon || '',
+  });
+  saveDownloadHistory();
+  delete state.downloads[taskId];
+  updateDownloadBadge();
+  if (state.view === 'downloads') renderDownloads();
+}
+
+function failDownloadTask(taskId, message) {
+  const task = state.downloads[taskId];
+  if (!task) return;
+  const now = Date.now();
+  state.downloadHistory.unshift({
+    id: `${task.id}:${now}:error`,
+    kind: task.kind,
+    title: task.title,
+    subtitle: task.subtitle || downloadKindLabel(task.kind),
+    version: task.version,
+    status: 'error',
+    size: task.total || task.downloaded || 0,
+    completedAt: now,
+    message: message || 'Download failed',
+    icon: task.icon || '',
+  });
+  saveDownloadHistory();
+  delete state.downloads[taskId];
+  updateDownloadBadge();
+  if (state.view === 'downloads') renderDownloads();
+}
+
+function trackDownloadProgress(p) {
+  if (!p || !p.kind) return;
+  const now = Date.now();
+  const taskId = taskIdForProgress(p);
+  if (p.stage === 'error') {
+    if (!state.downloads[taskId]) ensureDownloadTask(p, taskId);
+    const task = state.downloads[taskId];
+    if (task) {
+      task.message = p.message || task.message;
+      task.stage = 'error';
+    }
+    failDownloadTask(taskId, p.message || 'Download failed');
+    return;
+  }
+  const task = ensureDownloadTask(p, taskId);
+  task.updatedAt = now;
+  if (p.version) task.version = p.version;
+  if (p.kind === 'install' && task.gameId) {
+    const game = findGame(task.gameId) || findInstalled(task.gameId);
+    if (game) {
+      if (task.title === task.gameId) task.title = game.name;
+      if (!hasText(task.icon)) task.icon = gameIconUrl(game);
+    }
+  }
+  if (p.stage === 'starting') {
+    task.stage = 'starting';
+    task.message = p.message || '';
+  } else if (p.stage === 'downloading') {
+    setDownloadingProgress(task, p, now);
+  } else if (p.stage === 'extracting') {
+    task.stage = 'extracting';
+    task.speed = 0;
+    task.message = p.message || '';
+  } else if (p.stage === 'linking') {
+    task.stage = 'linking';
+    task.speed = 0;
+    task.message = p.message || '';
+  } else if (p.stage === 'installing') {
+    task.stage = 'installing';
+    task.speed = 0;
+    task.message = p.message || '';
+    if (p.kind === 'update') {
+      completeDownloadTask(taskId, p.message || 'Update ready to install');
+      return;
+    }
+  } else if (p.stage === 'done') {
+    completeDownloadTask(taskId, p.message || '');
+    return;
+  } else if (p.stage === 'warning') {
+    task.message = p.message || task.message;
+  }
+  if (state.view === 'downloads') updateDownloadsLiveUI();
+}
+
+function sampleDownloadSpeeds() {
+  const now = Date.now();
+  const active = Object.values(state.downloads);
+  if (!active.length) return;
+  for (const task of active) {
+    if (task.stage === 'downloading') {
+      if (now - (task.lastProgressAt || 0) > 2000) task.speed = 0;
+      else updateTaskSpeed(task, now);
+    } else {
+      task.speed = 0;
+    }
+    task.graphSamples.push(Math.max(0, task.speed || 0));
+    if (task.graphSamples.length > DOWNLOAD_GRAPH_POINTS) task.graphSamples.shift();
+  }
+  if (state.view === 'downloads') updateDownloadsLiveUI();
+}
+
+function taskIconHtml(task, className) {
+  const icon = hasText(task.icon) ? task.icon : '';
+  const fallback =
+    task.kind === 'game' || task.kind === 'install'
+      ? `<span class="icon-letter">${esc(initialOf(task.title))}</span>`
+      : `<span class="task-kind-icon">${task.kind === 'update' ? icons.refresh : icons.install}</span>`;
+  const img = icon
+    ? `<img class="icon-img" src="${attr(icon)}" alt="" loading="lazy" decoding="async" />`
+    : '';
+  return `<div class="${className}" aria-hidden="true">${fallback}${img}</div>`;
+}
+
+function drawDownloadGraph(svg, task) {
+  const values =
+    task.graphSamples && task.graphSamples.length
+      ? task.graphSamples.slice()
+      : new Array(DOWNLOAD_GRAPH_POINTS).fill(0);
+  values[values.length - 1] = task.stage === 'downloading' ? Math.max(0, task.speed || 0) : 0;
+  const max = Math.max(1, ...values);
+  const width = 240;
+  const height = 76;
+  const padY = 5;
+  const points = values.map((value, index) => {
+    const x = values.length === 1 ? width : (index / (values.length - 1)) * width;
+    const y = height - padY - (Math.max(0, value) / max) * (height - padY * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const line = `M ${points.join(' L ')}`;
+  const area = `${line} L ${width},${height} L 0,${height} Z`;
+  const lineEl = svg.querySelector('.download-graph-line');
+  const areaEl = svg.querySelector('.download-graph-area');
+  if (lineEl) lineEl.setAttribute('d', line);
+  if (areaEl) areaEl.setAttribute('d', area);
+}
+
+function renderDownloads() {
+  const container = $('#view-downloads');
+  if (!container) return;
+  const active = Object.values(state.downloads).sort((a, b) => a.startedAt - b.startedAt);
+  const primary = active[0] || null;
+  const queued = active.slice(1);
+  const history = state.downloadHistory || [];
+  const totalSpeed = active.reduce(
+    (sum, task) => sum + (task.stage === 'downloading' ? Number(task.speed) || 0 : 0),
+    0
+  );
+
+  const primaryHtml = primary
+    ? `<div class="downloads-current" data-dl-id="${attr(primary.id)}">
+        <div class="downloads-current-main">
+          ${taskIconHtml(primary, 'downloads-current-icon')}
+          <div class="downloads-current-info">
+            <div class="downloads-current-head">
+              <div class="downloads-current-title">
+                <span class="downloads-kind">${esc(downloadKindLabel(primary.kind))}</span>
+                <h3>${esc(primary.title)}</h3>
+                <p data-dl-status></p>
+              </div>
+              <div class="downloads-current-pct" data-dl-pct></div>
+            </div>
+            <div class="download-progress" data-dl-bar><div class="download-progress-fill" data-dl-fill></div></div>
+            <div class="downloads-metrics">
+              <div class="download-metric"><span>Downloaded</span><strong data-dl-bytes></strong></div>
+              <div class="download-metric"><span>Download speed</span><strong data-dl-speed></strong></div>
+              <div class="download-metric"><span>Time remaining</span><strong data-dl-eta></strong></div>
+            </div>
+          </div>
+        </div>
+        <div class="downloads-graph-panel">
+          <div class="downloads-graph-head"><span>Download speed</span><strong data-dl-graph-speed></strong></div>
+          <svg class="download-graph" data-graph-for="${attr(primary.id)}" viewBox="0 0 240 76" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="download-graph-gradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#1a9fff" stop-opacity="0.45" />
+                <stop offset="1" stop-color="#1a9fff" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <g class="download-graph-grid">
+              <line x1="0" y1="19" x2="240" y2="19" />
+              <line x1="0" y1="38" x2="240" y2="38" />
+              <line x1="0" y1="57" x2="240" y2="57" />
+            </g>
+            <path class="download-graph-area" fill="url(#download-graph-gradient)" d="" />
+            <path class="download-graph-line" d="" />
+          </svg>
+          <div class="downloads-graph-foot"><span>Last 30 seconds</span><span>Peak <b data-dl-peak></b></span></div>
+        </div>
+      </div>`
+    : `<div class="downloads-idle">
+        <div class="downloads-idle-icon">${icons.install}</div>
+        <div>
+          <h3>No downloads in progress</h3>
+          <p>Game installs, Chromium runtime updates, and store updates will show up here.</p>
+        </div>
+      </div>`;
+
+  const queuedHtml = queued.length
+    ? `<div class="downloads-section-head"><h3>Queue</h3><span>${queued.length} waiting</span></div>
+      <div class="downloads-list">
+        ${queued
+          .map(
+            (task) => `<div class="download-row" data-dl-id="${attr(task.id)}">
+              ${taskIconHtml(task, 'download-row-icon')}
+              <div class="download-row-main">
+                <div class="download-row-head">
+                  <div>
+                    <span class="downloads-kind">${esc(downloadKindLabel(task.kind))}</span>
+                    <strong>${esc(task.title)}</strong>
+                  </div>
+                  <span class="download-row-pct" data-dl-pct></span>
+                </div>
+                <div class="download-row-status" data-dl-status></div>
+                <div class="download-progress small" data-dl-bar><div class="download-progress-fill" data-dl-fill></div></div>
+              </div>
+              <div class="download-row-meta">
+                <strong data-dl-speed></strong>
+                <span data-dl-bytes></span>
+              </div>
+            </div>`
+          )
+          .join('')}
+      </div>`
+    : '';
+
+  const historyHtml = history.length
+    ? `<div class="downloads-section-head"><h3>Completed</h3><span>${history.length} item${history.length === 1 ? '' : 's'}</span><button type="button" class="downloads-clear-history" data-clear-download-history title="Clear all history">Clear all</button></div>
+      <div class="downloads-list">
+        ${history
+          .map((entry) => {
+            const failed = entry.status === 'error';
+            const completed = entry.completedAt ? timeAgo(Math.floor(entry.completedAt / 1000)) : '';
+            const subtitle = entry.subtitle || downloadKindLabel(entry.kind);
+            const extra = failed && entry.message ? ` · ${entry.message}` : '';
+            return `<div class="download-history-row ${failed ? 'failed' : ''}">
+              <div class="download-history-status">${failed ? icons.cross : icons.check}</div>
+              ${taskIconHtml(entry, 'download-history-icon')}
+              <div class="download-history-main">
+                <strong>${esc(entry.title)}</strong>
+                <span>${esc(subtitle + extra)}</span>
+              </div>
+              <div class="download-history-meta">
+                <span>${entry.size ? formatBytes(entry.size) : ''}</span>
+                <span>${esc(completed)}</span>
+              </div>
+              <button type="button" class="download-dismiss" data-dismiss-download="${attr(entry.id)}" title="Dismiss" aria-label="Dismiss ${attr(entry.title)}">${icons.cross}</button>
+            </div>`;
+          })
+          .join('')}
+      </div>`
+    : '';
+
+  container.innerHTML = `<div class="downloads-page">
+    <div class="downloads-header">
+      <div>
+        <h2>Downloads</h2>
+        <p>Game installs, Chromium runtimes, and store updates.</p>
+      </div>
+      <div class="downloads-summary">
+        <div class="downloads-summary-item"><span>Active</span><strong id="downloads-active-count">${active.length}</strong></div>
+        <div class="downloads-summary-item"><span>Total speed</span><strong id="downloads-total-speed">${formatSpeed(totalSpeed)}</strong></div>
+      </div>
+    </div>
+    ${primaryHtml}
+    ${queuedHtml}
+    ${historyHtml}
+  </div>`;
+  updateDownloadsLiveUI();
+}
+
+function updateDownloadsLiveUI() {
+  const active = Object.values(state.downloads);
+  const totalSpeed = active.reduce(
+    (sum, task) => sum + (task.stage === 'downloading' ? Number(task.speed) || 0 : 0),
+    0
+  );
+  const totalSpeedEl = document.getElementById('downloads-total-speed');
+  if (totalSpeedEl) totalSpeedEl.textContent = formatSpeed(totalSpeed);
+  const activeCountEl = document.getElementById('downloads-active-count');
+  if (activeCountEl) activeCountEl.textContent = String(active.length);
+  document.querySelectorAll('[data-dl-id]').forEach((row) => {
+    const task = state.downloads[row.dataset.dlId];
+    if (!task) return;
+    const pct = downloadPercent(task);
+    const indeterminate = pct == null;
+    const pctEl = row.querySelector('[data-dl-pct]');
+    if (pctEl) pctEl.textContent = indeterminate ? (task.stage === 'downloading' ? '—' : '…') : `${pct}%`;
+    const statusEl = row.querySelector('[data-dl-status]');
+    if (statusEl) statusEl.textContent = downloadStatusText(task);
+    const bar = row.querySelector('[data-dl-bar]');
+    if (bar) bar.classList.toggle('indeterminate', indeterminate);
+    const fill = row.querySelector('[data-dl-fill]');
+    if (fill) fill.style.width = indeterminate ? '' : `${pct}%`;
+    const bytesEl = row.querySelector('[data-dl-bytes]');
+    if (bytesEl) bytesEl.textContent = downloadBytesText(task);
+    const speedEl = row.querySelector('[data-dl-speed]');
+    if (speedEl) {
+      speedEl.textContent = task.stage === 'downloading' ? formatSpeed(task.speed) : '—';
+    }
+    const etaEl = row.querySelector('[data-dl-eta]');
+    if (etaEl) {
+      const eta = downloadEtaSeconds(task);
+      etaEl.textContent = eta == null ? '—' : eta <= 0 ? 'Finishing…' : formatDuration(eta);
+    }
+    const graphSpeedEl = row.querySelector('[data-dl-graph-speed]');
+    if (graphSpeedEl) {
+      graphSpeedEl.textContent = task.stage === 'downloading' ? formatSpeed(task.speed) : '—';
+    }
+    const peakEl = row.querySelector('[data-dl-peak]');
+    if (peakEl) {
+      const peak = Math.max(...(task.graphSamples || [0]), task.speed || 0);
+      peakEl.textContent = formatSpeed(peak);
+    }
+    const graph = row.querySelector('.download-graph');
+    if (graph) drawDownloadGraph(graph, task);
+  });
+}
+
 function toast(message, type = 'info', timeout = 3800) {
   const container = $('#toasts');
   if (!container) return;
@@ -234,7 +857,55 @@ function updateCounts() {
   if (navCount) navCount.textContent = String(state.installed.length);
 }
 
+function isForcedUpdateLocked() {
+  const u = state.updateInfo;
+  return Boolean(u?.available && u?.forced && u?.asset_url);
+}
+
+function forcedLockMessage() {
+  const version = state.updateInfo?.latest_version ? ` ${state.updateInfo.latest_version}` : '';
+  return `Update WebGames Store${version} to install or repair games. You can still play and uninstall installed games.`;
+}
+
+function renderForcedBanner() {
+  const banner = $('#forced-banner');
+  if (!banner) return;
+  const locked = isForcedUpdateLocked();
+  banner.classList.toggle('hidden', !locked);
+  if (locked) {
+    const text = $('#forced-banner-text');
+    if (text) {
+      const version = state.updateInfo.latest_version ? ` ${state.updateInfo.latest_version}` : '';
+      text.textContent = `WebGames Store${version} is required to install or repair games. You can still play and uninstall.`;
+    }
+  }
+}
+
+function maybeShowForcedPrompt() {
+  if (!isForcedUpdateLocked() || state.forcedPromptOpen) return;
+  const version = state.updateInfo.latest_version || '';
+  if (state.forcedDismissedVersion === version) return;
+  const modal = $('#forced-modal');
+  if (!modal) return;
+  const message = $('#forced-modal-message');
+  if (message) {
+    message.textContent = `WebGames Store ${version} is ready. Update to keep installing and repairing games — you can still play and uninstall in the meantime.`;
+  }
+  state.forcedPromptOpen = true;
+  modal.classList.remove('hidden');
+}
+
+function hideForcedPrompt(dismiss = true) {
+  const modal = $('#forced-modal');
+  if (modal) modal.classList.add('hidden');
+  state.forcedPromptOpen = false;
+  if (dismiss) {
+    state.forcedDismissedVersion = state.updateInfo?.latest_version || state.forcedDismissedVersion;
+  }
+}
+
 function renderBanner() {
+  renderForcedBanner();
   const banner = $('#runtime-banner');
   if (!banner) return;
   const p = state.runtimeProgress;
@@ -306,6 +977,118 @@ function cardHtml(game, installed) {
   </article>`;
 }
 
+const STORE_PAGE_SIZE = 24;
+const STORE_LOAD_AHEAD_PX = 700;
+let storeObserver = null;
+let storeLoadFrame = 0;
+
+function storeSearchKey() {
+  return state.search.trim().toLowerCase();
+}
+
+function storeCatalogSignature(total) {
+  return `${state.catalogMeta.fetchedAt || 0}|${total}|${storeSearchKey()}|${state.catalogError || ''}`;
+}
+
+function sameIdList(a, b) {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+function updateStoreInstalledBadges(grid, installed) {
+  grid.querySelectorAll('.game-card').forEach((card) => {
+    const media = card.querySelector('.card-media');
+    if (!media) return;
+    const isInstalled = installed.has(card.dataset.id);
+    let badge = media.querySelector('.installed-badge');
+    if (isInstalled && !badge) {
+      badge = document.createElement('span');
+      badge.className = 'installed-badge';
+      badge.textContent = 'Installed';
+      media.appendChild(badge);
+    } else if (!isInstalled && badge) {
+      badge.remove();
+    }
+    const hint = media.querySelector('.card-play-hint');
+    if (hint) hint.textContent = isInstalled ? 'Installed · View page' : 'View game';
+  });
+}
+
+function updateStoreSentinel(total) {
+  const sentinel = $('#store-sentinel');
+  const text = $('#store-sentinel-text');
+  if (!sentinel || !text) return;
+  if (state.view !== 'store' || !total) {
+    sentinel.classList.add('hidden');
+    return;
+  }
+  sentinel.classList.remove('hidden');
+  const loaded = Math.min(state.storeLoadedCount, total);
+  text.textContent =
+    loaded >= total
+      ? `All ${total} games loaded`
+      : `${loaded} of ${total} games loaded · scroll for more`;
+}
+
+function loadMoreStoreGames() {
+  if (state.view !== 'store') return false;
+  const grid = $('#game-grid');
+  if (!grid) return false;
+  if (state.storeSearchKey !== storeSearchKey()) {
+    renderStore();
+    return true;
+  }
+  const games = state.catalog.filter(matchesSearch);
+  if (state.storeLoadedCount >= games.length) {
+    updateStoreSentinel(games.length);
+    return false;
+  }
+  const installed = installedIds();
+  const end = Math.min(games.length, state.storeLoadedCount + STORE_PAGE_SIZE);
+  const batch = games.slice(state.storeLoadedCount, end);
+  if (!batch.length) return false;
+  // Append only: existing cards (and their images/state) are never rebuilt,
+  // so scrolling down or back up cannot collapse the page or bounce.
+  const main = $('#main-scroll');
+  const scrollTop = main ? main.scrollTop : 0;
+  const template = document.createElement('template');
+  template.innerHTML = batch.map((game) => cardHtml(game, installed.has(game.id))).join('');
+  grid.appendChild(template.content);
+  state.storeLoadedCount = end;
+  if (main) main.scrollTop = scrollTop;
+  updateStoreSentinel(games.length);
+  return true;
+}
+
+function scheduleStoreLoadCheck() {
+  if (storeLoadFrame || state.view !== 'store') return;
+  storeLoadFrame = requestAnimationFrame(() => {
+    storeLoadFrame = 0;
+    if (state.view !== 'store') return;
+    const main = $('#main-scroll');
+    if (!main) return;
+    const distance = main.scrollHeight - main.scrollTop - main.clientHeight;
+    if (distance < STORE_LOAD_AHEAD_PX) loadMoreStoreGames();
+  });
+}
+
+function ensureStoreObserver() {
+  if (storeObserver) return;
+  const sentinel = $('#store-sentinel');
+  const root = $('#main-scroll');
+  if (!sentinel || !root || !('IntersectionObserver' in window)) return;
+  storeObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreStoreGames();
+    },
+    {
+      root,
+      rootMargin: `${STORE_LOAD_AHEAD_PX}px 0px ${STORE_LOAD_AHEAD_PX}px 0px`,
+      threshold: 0,
+    }
+  );
+  storeObserver.observe(sentinel);
+}
+
 function renderStore() {
   const grid = $('#game-grid');
   const empty = $('#empty-store');
@@ -313,10 +1096,51 @@ function renderStore() {
   if (!grid || !empty) return;
   const installed = installedIds();
   const games = state.catalog.filter(matchesSearch);
-  grid.innerHTML = games.map((game) => cardHtml(game, installed.has(game.id))).join('');
+  const key = storeSearchKey();
+  const searchChanged = state.storeSearchKey !== key;
+  if (searchChanged) {
+    state.storeSearchKey = key;
+    state.storeLoadedCount = 0;
+  }
+  if (games.length === 0) {
+    state.storeLoadedCount = 0;
+  } else {
+    state.storeLoadedCount = Math.min(
+      games.length,
+      Math.max(state.storeLoadedCount || 0, Math.min(STORE_PAGE_SIZE, games.length))
+    );
+  }
+  const signature = storeCatalogSignature(games.length);
+  const desiredIds = games.slice(0, state.storeLoadedCount).map((game) => game.id);
+  const currentIds = Array.from(grid.children)
+    .filter((el) => el.classList && el.classList.contains('game-card'))
+    .map((el) => el.dataset.id);
+
+  if (!searchChanged && state.storeCatalogSignature === signature && sameIdList(currentIds, desiredIds)) {
+    // Already showing exactly this window of the catalog: update badges in
+    // place instead of rebuilding, which would reset images and scroll.
+    updateStoreInstalledBadges(grid, installed);
+    updateStoreSentinel(games.length);
+    const showEmptyExisting = games.length === 0;
+    empty.classList.toggle('hidden', !showEmptyExisting);
+    grid.classList.toggle('hidden', showEmptyExisting);
+    return;
+  }
+
+  // Rebuild only the already-loaded window (never the whole catalog), and
+  // restore scrollTop synchronously so the page does not jump/rubber-band.
+  const main = $('#main-scroll');
+  const scrollTop = main ? main.scrollTop : 0;
+  grid.innerHTML = games
+    .slice(0, state.storeLoadedCount)
+    .map((game) => cardHtml(game, installed.has(game.id)))
+    .join('');
+  state.storeCatalogSignature = signature;
+  if (main) main.scrollTop = searchChanged ? 0 : scrollTop;
   const showEmpty = games.length === 0;
   empty.classList.toggle('hidden', !showEmpty);
   grid.classList.toggle('hidden', showEmpty);
+  updateStoreSentinel(games.length);
   if (showEmpty && emptyText) {
     if (state.catalog.length === 0) {
       emptyText.textContent = state.catalogError
@@ -326,6 +1150,9 @@ function renderStore() {
       emptyText.textContent = `No games match “${state.search.trim()}”. Try a different search.`;
     }
   }
+  // If the first batch does not fill the viewport, the sentinel/observer
+  // (or the scroll fallback) will immediately pull in the next batch.
+  scheduleStoreLoadCheck();
 }
 
 function renderLibrary() {
@@ -379,6 +1206,7 @@ function renderDetail() {
   const busyLaunch = Boolean(state.launching[game.id]);
   const busyStop = state.stopping === game.id;
   const gameRunning = Boolean(installed) && state.running.has(game.id);
+  const forcedLocked = isForcedUpdateLocked();
   const busyGame = busyInstall || busyUninstall || busyLaunch || busyStop || gameRunning;
   const prog = state.installProgress[game.id] || null;
   const showProgress = busyInstall || Boolean(prog);
@@ -394,7 +1222,7 @@ function renderDetail() {
         </button>`;
     actions = `
       ${mainButton}
-      <button class="btn ghost" data-action="repair" type="button" ${busyGame ? 'disabled' : ''}>
+      <button class="btn ghost" data-action="repair" type="button" ${busyGame || forcedLocked ? 'disabled' : ''}>
         ${busyInstall ? '<span class="btn-spinner"></span><span>Repairing…</span>' : `${icons.wrench}<span>Repair</span>`}
       </button>
       <button class="btn danger" data-action="uninstall" type="button" ${busyGame ? 'disabled' : ''}>
@@ -402,7 +1230,7 @@ function renderDetail() {
       </button>`;
   } else {
     actions = `
-      <button class="btn primary" data-action="install" type="button" ${busyInstall ? 'disabled' : ''}>
+      <button class="btn primary" data-action="install" type="button" ${busyInstall || forcedLocked ? 'disabled' : ''}>
         ${busyInstall ? '<span class="btn-spinner"></span><span>Installing…</span>' : `${icons.install}<span>Install game</span>`}
       </button>`;
   }
@@ -415,15 +1243,38 @@ function renderDetail() {
   badges.push('<span class="badge accent">WebGPU</span>');
   badges.push('<span class="badge">Discrete GPU</span>');
 
-  const runtimeText = installed
-    ? installed.runtime_version
-    : state.runtimeStatus?.latest_version
-      ? `Will install ${state.runtimeStatus.latest_version}`
-      : 'Latest stable on install';
-  const installedDate = installed ? formatDate(installed.installed_at) : '';
   const detailPreview = hasText(game.preview)
     ? `<img src="${attr(game.preview)}" alt="${attr(game.name)} preview" />`
     : '';
+
+  const madeBy = Array.isArray(game.authors)
+    ? game.authors.map((a) => String(a).trim()).filter(Boolean).join(', ')
+    : '';
+  const detailRows = madeBy ? [['Made by', madeBy]] : [];
+  if (installed) {
+    detailRows.push(['Installed', formatDate(installed.installed_at)]);
+    detailRows.push([
+      'Last played',
+      installed.last_launched_at ? formatDate(installed.last_launched_at) : 'Never',
+    ]);
+    detailRows.push(['Chromium', installed.runtime_version || '—']);
+    if (installed.folder) detailRows.push(['Folder', installed.folder]);
+  } else if (state.runtimeStatus?.latest_version) {
+    detailRows.push(['Chromium', state.runtimeStatus.latest_version]);
+  }
+  detailRows.push(['Ad blocking', game.block_ads ? 'On' : 'Off']);
+  detailRows.push(['Embed', game.embed ? 'Embedded page' : 'Direct page']);
+  if (game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
+  if (game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
+  const detailRowsHtml = detailRows
+    .filter(([, value]) => hasText(String(value ?? '')))
+    .map(
+      ([label, value]) => `<div class="game-detail-row">
+        <span class="game-detail-label">${esc(label)}</span>
+        <span class="game-detail-value">${esc(value)}</span>
+      </div>`
+    )
+    .join('');
 
   container.innerHTML = `<div class="detail">
     <div class="detail-hero">
@@ -448,23 +1299,9 @@ function renderDetail() {
         <div id="install-progress-fill" class="bar-fill"></div>
       </div>
     </div>
-    <div class="facts">
-      <div class="fact">
-        <div class="fact-label">Source</div>
-        <div class="fact-value">${esc(hostnameOf(game.url))}<small>${esc(game.url)}</small></div>
-      </div>
-      <div class="fact">
-        <div class="fact-label">Chromium runtime</div>
-        <div class="fact-value">${esc(runtimeText)}<small>${installed ? 'Stored inside the game folder' : 'Chrome for Testing stable'}</small></div>
-      </div>
-      <div class="fact">
-        <div class="fact-label">Graphics</div>
-        <div class="fact-value">WebGPU · Discrete GPU<small>High-performance adapter requested at launch</small></div>
-      </div>
-      <div class="fact">
-        <div class="fact-label">Game profile</div>
-        <div class="fact-value">${installed ? 'Private profile ready' : 'Isolated per game'}<small>${installed && installedDate ? `Installed ${installedDate}` : 'Stored under your user app data'}</small></div>
-      </div>
+    <div class="game-details">
+      <h3>Game Details</h3>
+      ${detailRowsHtml}
     </div>
     <p class="detail-note">Launching opens ${esc(game.name)} in a dedicated Chromium app window. Game data and profile data stay inside the game's own folder. ${installed ? 'Shortcuts are created on your desktop and in your app menu / Start Menu.' : ''}</p>
   </div>`;
@@ -550,7 +1387,7 @@ function renderSettings() {
           </div>`;
         })
         .join('')
-    : '<div class="muted">No Chromium runtimes are cached yet. The runtime is downloaded automatically the first time you install a game.</div>';
+    : '<div class="muted">No runtimes cached yet.</div>';
 
   const catalogLine = state.catalogMeta.fetchedAt
     ? `Last fetched ${timeAgo(state.catalogMeta.fetchedAt)}${state.catalogMeta.offline ? ' (cached copy)' : ''}`
@@ -562,7 +1399,9 @@ function renderSettings() {
     updateTags = '<span class="tag">Checking GitHub…</span>';
   } else if (update) {
     updateTags = `<span class="tag">Installed: ${esc(update.current_version)}</span>`;
-    if (update.available) {
+    if (update.available && update.forced) {
+      updateTags += `<span class="tag warning">Update required: ${esc(update.latest_version)}</span>`;
+    } else if (update.available) {
       updateTags += `<span class="tag warning">Update available: ${esc(update.latest_version)}</span>`;
     } else if (update.latest_version) {
       updateTags += '<span class="tag success">Up to date</span>';
@@ -598,7 +1437,6 @@ function renderSettings() {
 
   container.innerHTML = `<div class="settings">
     <h2>Settings</h2>
-    <p>Manage the game catalog, Chromium runtimes, and local storage.</p>
     <div class="settings-grid">
       <div class="panel">
         <h3>Catalog</h3>
@@ -629,7 +1467,6 @@ function renderSettings() {
         <h3>Chromium runtime</h3>
         <div class="runtime-status-line">${statusTags}</div>
         ${runtimeError}
-        <p>Chrome for Testing is downloaded once into a shared cache and hard-linked into each game folder. When a newer stable version is available, installed games are relinked automatically and old cached versions are cleaned up.</p>
         <div class="runtime-list">${rows}</div>
         <div class="row">
           <button id="check-runtime-btn" class="btn ghost small" type="button" ${state.runtimeBusy ? 'disabled' : ''}>
@@ -650,7 +1487,6 @@ function renderSettings() {
             : ''
         }
         ${updateNotes}
-        <p>Checks GitHub releases for a newer WebGames Store. On Linux the new AppImage is downloaded and started, then this window closes. On Windows the installer runs and reopens the app.</p>
         <div id="update-progress" class="install-progress ${state.updateBusy || state.updateProgress ? '' : 'hidden'}">
           <div class="progress-head">
             <span id="update-progress-label" class="progress-label"></span>
@@ -672,7 +1508,7 @@ function renderSettings() {
 
       <div class="panel wide">
         <h3>About</h3>
-        <p>WebGames Store ${esc(state.appVersion || '0.1.0')} · MIT License · Built with Rust and Tauri. Catalog entries are fetched from the repository on GitHub.</p>
+        <p>WebGames Store ${esc(state.appVersion || '0.1.0')} · MIT License</p>
       </div>
     </div>
   </div>`;
@@ -726,11 +1562,13 @@ function render() {
     searchInput.placeholder = state.view === 'library' ? 'Search your library...' : 'Search games...';
   }
   updateCounts();
+  updateDownloadBadge();
   updateStatusChip();
   renderBanner();
   if (state.view === 'store') renderStore();
   else if (state.view === 'library') renderLibrary();
   else if (state.view === 'detail') renderDetail();
+  else if (state.view === 'downloads') renderDownloads();
   else if (state.view === 'settings') renderSettings();
 }
 
@@ -742,7 +1580,7 @@ function scrollMainTop() {
 }
 
 function navigate(view) {
-  if (!['store', 'library', 'settings'].includes(view)) return;
+  if (!['store', 'library', 'downloads', 'settings'].includes(view)) return;
   state.view = view;
   state.prevView = view;
   state.selectedId = null;
@@ -872,6 +1710,10 @@ async function refreshRuntimeStatus() {
 }
 
 async function runRuntimeUpdate(auto = false) {
+  if (isForcedUpdateLocked()) {
+    if (!auto) toast(forcedLockMessage(), 'error', 6000);
+    return;
+  }
   if (state.runtimeBusy) return;
   state.runtimeBusy = true;
   if (state.view === 'settings') renderSettings();
@@ -895,7 +1737,11 @@ async function runRuntimeUpdate(auto = false) {
       }
     }
   } catch (error) {
-    if (!auto) toast(prettyError(error), 'error');
+    const message = prettyError(error);
+    Object.values(state.downloads)
+      .filter((task) => task.kind === 'runtime')
+      .forEach((task) => failDownloadTask(task.id, message));
+    if (!auto) toast(message, 'error');
   } finally {
     state.runtimeBusy = false;
     state.runtimeProgress = null;
@@ -904,8 +1750,25 @@ async function runRuntimeUpdate(auto = false) {
 }
 
 async function installGame(id) {
+  if (isForcedUpdateLocked()) {
+    toast(forcedLockMessage(), 'error', 6000);
+    maybeShowForcedPrompt();
+    return;
+  }
   if (state.installing[id]) return;
   const repairing = Boolean(findInstalled(id));
+  const gameForTask = findGame(id) || findInstalled(id);
+  const downloadTaskId = `install:${id}`;
+  beginDownloadTask({
+    id: downloadTaskId,
+    kind: 'install',
+    gameId: id,
+    title: gameForTask?.name || id,
+    subtitle: repairing ? 'Repairing game' : 'Installing game',
+    icon: gameIconUrl(gameForTask),
+    stage: 'starting',
+    message: repairing ? 'Preparing repair…' : 'Preparing installation…',
+  });
   state.installing[id] = true;
   state.installProgress[id] = {
     kind: 'install',
@@ -920,9 +1783,15 @@ async function installGame(id) {
   try {
     const game = await invoke('install_game', { gameId: id });
     state.installed = (await invoke('list_installed')) || [];
+    if (state.downloads[downloadTaskId]) {
+      completeDownloadTask(downloadTaskId, `${game.name} installed`);
+    }
     toast(repairing ? `${game.name} repaired` : `${game.name} installed`, 'success');
     await refreshRuntimeStatus();
   } catch (error) {
+    if (state.downloads[downloadTaskId]) {
+      failDownloadTask(downloadTaskId, prettyError(error));
+    }
     toast(prettyError(error), 'error', 6000);
   } finally {
     delete state.installing[id];
@@ -1061,7 +1930,9 @@ async function checkForUpdate(silent = false) {
   if (!silent && state.view === 'settings') renderSettings();
   try {
     state.updateInfo = await invoke('check_for_update');
-    if (silent && state.updateInfo.available) {
+    if (isForcedUpdateLocked()) {
+      maybeShowForcedPrompt();
+    } else if (silent && state.updateInfo.available) {
       toast(`WebGames Store ${state.updateInfo.latest_version} is available in Settings`, 'info', 5000);
     }
   } catch (error) {
@@ -1070,19 +1941,23 @@ async function checkForUpdate(silent = false) {
   } finally {
     state.updateChecking = false;
     if (state.view === 'settings') renderSettings();
+    renderBanner();
+    if (isForcedUpdateLocked()) maybeShowForcedPrompt();
   }
 }
 
-async function installUpdate() {
+async function installUpdate(skipConfirm = false) {
   if (state.updateBusy) return;
   const info = state.updateInfo;
   if (!info?.available) return;
-  const confirmed = await showConfirm(
-    `Update to WebGames Store ${info.latest_version}?`,
-    'The update downloads in the background. When it is ready the store restarts on the new version.',
-    'Update & restart'
-  );
-  if (!confirmed) return;
+  if (!skipConfirm) {
+    const confirmed = await showConfirm(
+      `Update to WebGames Store ${info.latest_version}?`,
+      'The update downloads in the background. When it is ready the store restarts on the new version.',
+      'Update & restart'
+    );
+    if (!confirmed) return;
+  }
   state.updateBusy = true;
   state.updateHandoff = false;
   state.updateError = null;
@@ -1093,9 +1968,22 @@ async function installUpdate() {
     total: null,
     message: 'Preparing update…',
   };
+  const downloadTaskId = `update:${info.latest_version}`;
+  beginDownloadTask({
+    id: downloadTaskId,
+    kind: 'update',
+    version: info.latest_version,
+    title: `WebGames Store ${info.latest_version}`,
+    subtitle: 'Store update',
+    stage: 'starting',
+    message: 'Preparing update…',
+  });
   renderSettings();
   try {
     await invoke('install_update');
+    if (state.downloads[downloadTaskId]) {
+      completeDownloadTask(downloadTaskId, 'Update ready to install');
+    }
     // The backend restarts the app, so this only runs if the process is
     // still alive while the new one starts.
     toast('Update ready. Restarting…', 'success', 6000);
@@ -1103,10 +1991,16 @@ async function installUpdate() {
     // Once the new version has been handed off the backend exits, which can
     // close the IPC channel. That is success, not a failure.
     if (state.updateHandoff) {
+      if (state.downloads[downloadTaskId]) {
+        completeDownloadTask(downloadTaskId, 'Update ready to install');
+      }
       toast('Update ready. Restarting…', 'success', 6000);
       return;
     }
     state.updateError = prettyError(error);
+    if (state.downloads[downloadTaskId]) {
+      failDownloadTask(downloadTaskId, state.updateError);
+    }
     toast(state.updateError, 'error', 7000);
     state.updateBusy = false;
     state.updateProgress = null;
@@ -1151,6 +2045,7 @@ function updateUpdateProgressUI() {
 
 async function handleProgress(p) {
   if (!p) return;
+  trackDownloadProgress(p);
   if (p.kind === 'install' && p.game_id) {
     if (p.stage === 'warning') {
       if (p.message) toast(p.message, 'info', 5000);
@@ -1217,6 +2112,18 @@ function bindEvents() {
   };
   attachGrid('#game-grid');
   attachGrid('#library-grid');
+  ensureStoreObserver();
+  $('#main-scroll')?.addEventListener('scroll', scheduleStoreLoadCheck, { passive: true });
+
+  $('#view-downloads')?.addEventListener('click', (event) => {
+    const clearBtn = event.target.closest('[data-clear-download-history]');
+    if (clearBtn) {
+      clearDownloadHistory();
+      return;
+    }
+    const dismissBtn = event.target.closest('[data-dismiss-download]');
+    if (dismissBtn) dismissDownloadHistory(dismissBtn.dataset.dismissDownload);
+  });
 
   $('#view-detail')?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-action]');
@@ -1236,12 +2143,23 @@ function bindEvents() {
     }
   }, true);
 
+  $('#forced-later-btn')?.addEventListener('click', () => hideForcedPrompt(true));
+  $('#forced-update-btn')?.addEventListener('click', () => {
+    hideForcedPrompt(false);
+    installUpdate(true);
+  });
+  $('#forced-banner-update-btn')?.addEventListener('click', () => installUpdate(true));
+
   $('#modal-cancel')?.addEventListener('click', () => closeModal(false));
   $('#modal-confirm')?.addEventListener('click', () => closeModal(true));
   $('#modal')?.addEventListener('click', (event) => {
     if (event.target.id === 'modal') closeModal(false);
   });
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.forcedPromptOpen) {
+      hideForcedPrompt(true);
+      return;
+    }
     const modalOpen = !$('#modal').classList.contains('hidden');
     if (!modalOpen) return;
     if (event.key === 'Escape') closeModal(false);
@@ -1250,6 +2168,7 @@ function bindEvents() {
 }
 
 async function init() {
+  state.downloadHistory = loadDownloadHistory();
   bindEvents();
   try {
     await listen('store-progress', (event) => {
@@ -1267,6 +2186,7 @@ async function init() {
   checkForUpdate(true);
   runRuntimeUpdate(true);
   setInterval(refreshRunningGames, 1000);
+  setInterval(sampleDownloadSpeeds, 500);
   window.addEventListener('focus', refreshRunningGames);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshRunningGames();

@@ -1,6 +1,6 @@
 [package]
 name = "webgames-store"
-version = "0.1.13"
+version = "0.1.14"
 description = "A cross-platform store for web-based games"
 authors = ["HKHOP"]
 license = "MIT"
@@ -21,11 +21,12 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 futures-util = "0.3"
 tokio = { version = "1", features = ["fs", "io-util", "sync"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.dev]
 # Fastest compile/iteration profile: no optimization, minimal debug info.
