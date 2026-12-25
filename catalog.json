@@ -793,8 +793,8 @@
           "id": "roblox-browser-play",
           "name": "Roblox Browser Play",
           "url": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/extensions/per-game/roblox-browser-play.zip",
-          "sha256": "8983d63adf1b33cf7afc110ebe07f21cf355e959e7ce4ed8835ff23bf6838604",
-          "version": "0.2.5"
+          "sha256": "23d1c401f5611c5ff7fa3fbcb66bf589c173917efd81a9995bc25e2fd6e1cc33",
+          "version": "0.2.6"
         }
       ]
     },
