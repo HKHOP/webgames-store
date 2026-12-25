@@ -26,6 +26,7 @@ const state = {
   catalogError: null,
   view: 'store',
   prevView: 'store',
+  detailReturnScroll: 0,
   selectedId: null,
   search: '',
   installing: {},
@@ -40,6 +41,7 @@ const state = {
   stopping: null,
   running: new Set(),
   runtimeStatus: null,
+  appSettings: { dedicatedGraphics: true, hybridGraphics: false },
   runtimeBusy: false,
   runtimeProgress: null,
   appVersion: '',
@@ -1235,14 +1237,6 @@ function renderDetail() {
       </button>`;
   }
 
-  const badges = [];
-  if (installed) badges.push('<span class="badge success">Installed</span>');
-  if (installed && installed.runtime_version) {
-    badges.push(`<span class="badge">Chromium ${esc(installed.runtime_version)}</span>`);
-  }
-  badges.push('<span class="badge accent">WebGPU</span>');
-  badges.push('<span class="badge">Discrete GPU</span>');
-
   const detailPreview = hasText(game.preview)
     ? `<img src="${attr(game.preview)}" alt="${attr(game.name)} preview" />`
     : '';
@@ -1285,7 +1279,6 @@ function renderDetail() {
       ${iconBoxHtml(game, 'detail-icon')}
       <div class="detail-title">
         <h1>${esc(game.name)}</h1>
-        <div class="detail-badges">${badges.join('')}</div>
       </div>
     </div>
     <p class="detail-desc">${esc(game.description || 'No description provided.')}</p>
@@ -1303,7 +1296,6 @@ function renderDetail() {
       <h3>Game Details</h3>
       ${detailRowsHtml}
     </div>
-    <p class="detail-note">Launching opens ${esc(game.name)} in a dedicated Chromium app window. Game data and profile data stay inside the game's own folder. ${installed ? 'Shortcuts are created on your desktop and in your app menu / Start Menu.' : ''}</p>
   </div>`;
 
   if (showProgress) updateInstallProgressUI();
@@ -1463,6 +1455,14 @@ function renderSettings() {
         </div>
       </div>
 
+      ${state.appSettings.hybridGraphics ? `<div class="panel">
+        <h3>Graphics</h3>
+        <label class="setting-toggle">
+          <input id="dedicated-graphics-toggle" type="checkbox" ${state.appSettings.dedicatedGraphics ? 'checked' : ''} />
+          <span>Use Dedicated Graphics for Rendering</span>
+        </label>
+      </div>` : ''}
+
       <div class="panel wide">
         <h3>Chromium runtime</h3>
         <div class="runtime-status-line">${statusTags}</div>
@@ -1530,6 +1530,19 @@ function renderSettings() {
       saveCatalogSources(state.catalogSources.filter((source) => source !== btn.dataset.removeCatalog));
     });
   });
+  const dedicatedToggle = document.getElementById('dedicated-graphics-toggle');
+  if (dedicatedToggle) {
+    dedicatedToggle.addEventListener('change', async () => {
+      const enabled = dedicatedToggle.checked;
+      try {
+        applyAppSettings(await invoke('set_dedicated_graphics', { enabled }));
+        toast(enabled ? 'Dedicated graphics on' : 'Dedicated graphics off', 'success', 2500);
+      } catch (error) {
+        dedicatedToggle.checked = !enabled;
+        toast(prettyError(error), 'error');
+      }
+    });
+  }
   const checkBtn = document.getElementById('check-runtime-btn');
   if (checkBtn) checkBtn.addEventListener('click', () => runRuntimeUpdate(false));
   const cleanBtn = document.getElementById('clean-runtime-btn');
@@ -1589,7 +1602,11 @@ function navigate(view) {
 }
 
 function openDetail(id) {
-  if (state.view !== 'detail') state.prevView = state.view;
+  if (state.view !== 'detail') {
+    state.prevView = state.view;
+    const main = $('#main-scroll');
+    state.detailReturnScroll = main ? main.scrollTop : 0;
+  }
   state.view = 'detail';
   state.selectedId = id;
   render();
@@ -1600,7 +1617,8 @@ function goBack() {
   state.view = state.prevView || 'store';
   state.selectedId = null;
   render();
-  scrollMainTop();
+  const main = $('#main-scroll');
+  if (main) main.scrollTop = state.detailReturnScroll || 0;
 }
 
 /* ------------------------------ Actions ------------------------------ */
@@ -1696,6 +1714,22 @@ async function saveCatalogSources(next) {
 async function fetchInstalled() {
   try {
     state.installed = (await invoke('list_installed')) || [];
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function applyAppSettings(res) {
+  if (!res) return;
+  state.appSettings = {
+    dedicatedGraphics: res.dedicated_graphics !== false,
+    hybridGraphics: Boolean(res.hybrid_graphics),
+  };
+}
+
+async function fetchAppSettings() {
+  try {
+    applyAppSettings(await invoke('get_app_settings'));
   } catch (error) {
     console.error(error);
   }
@@ -2180,7 +2214,7 @@ async function init() {
   render();
   await fetchCatalogSources();
   // Show the cached catalog instantly, then refresh it in the background.
-  await Promise.all([fetchInstalled(), fetchAppVersion(), loadCachedCatalog(), refreshRunningGames()]);
+  await Promise.all([fetchInstalled(), fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), refreshRunningGames()]);
   render();
   fetchCatalog(false, true);
   checkForUpdate(true);

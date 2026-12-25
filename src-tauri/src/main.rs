@@ -52,6 +52,9 @@ fn main() {
         return;
     }
 
+    #[cfg(target_os = "linux")]
+    launcher::apply_store_gpu_env();
+
     tauri::Builder::default()
         .manage(AppState {
             op_lock: Mutex::new(()),
@@ -71,6 +74,8 @@ fn main() {
             commands::update_runtimes,
             commands::remove_runtime_version,
             commands::clean_runtime_cache,
+            commands::get_app_settings,
+            commands::set_dedicated_graphics,
             commands::get_app_version,
             commands::check_for_update,
             commands::install_update,

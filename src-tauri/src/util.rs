@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "windows")]
@@ -43,6 +43,46 @@ pub fn runtime_cache_dir() -> Result<PathBuf, String> {
 
 pub fn catalog_cache_path() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("catalog-cache.json"))
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AppSettings {
+    /// Use the discrete GPU for rendering on hybrid-graphics machines.
+    /// On by default; only presented in the UI on hybrid systems.
+    #[serde(default = "default_dedicated_graphics")]
+    pub dedicated_graphics: bool,
+}
+
+fn default_dedicated_graphics() -> bool {
+    true
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            dedicated_graphics: true,
+        }
+    }
+}
+
+pub fn settings_path() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("settings.json"))
+}
+
+pub fn load_settings() -> AppSettings {
+    let Ok(path) = settings_path() else {
+        return AppSettings::default();
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return AppSettings::default();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+    let path = settings_path()?;
+    let data = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(&path, data).map_err(|e| format!("Could not save settings: {e}"))
 }
 
 pub fn catalog_sources_path() -> Result<PathBuf, String> {

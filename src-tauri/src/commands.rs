@@ -528,6 +528,36 @@ pub async fn remove_runtime_version(
     Ok(())
 }
 
+#[derive(Serialize, Clone)]
+pub struct AppSettingsView {
+    pub dedicated_graphics: bool,
+    pub hybrid_graphics: bool,
+}
+
+fn app_settings_view() -> AppSettingsView {
+    AppSettingsView {
+        dedicated_graphics: util::load_settings().dedicated_graphics,
+        hybrid_graphics: launcher::is_hybrid_graphics(),
+    }
+}
+
+#[tauri::command]
+pub fn get_app_settings() -> AppSettingsView {
+    app_settings_view()
+}
+
+#[tauri::command]
+pub fn set_dedicated_graphics(enabled: bool) -> Result<AppSettingsView, String> {
+    let mut settings = util::load_settings();
+    settings.dedicated_graphics = enabled;
+    util::save_settings(&settings)?;
+    // Store only: apply the Windows GPU preference for the store
+    // executable. Games are never affected by this setting (Linux store
+    // rendering picks it up on next launch via apply_store_gpu_env).
+    launcher::apply_gpu_preferences(None);
+    Ok(app_settings_view())
+}
+
 #[tauri::command]
 pub fn get_app_version() -> String {
     updater::current_version().to_string()

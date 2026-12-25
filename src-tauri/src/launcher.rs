@@ -23,14 +23,84 @@ pub fn runtime_exe_in(game_dir: &Path) -> PathBuf {
     game_dir.join("runtime").join(exe_rel)
 }
 
+pub fn dedicated_graphics_enabled() -> bool {
+    util::load_settings().dedicated_graphics
+}
+
+/// Whether this machine has hybrid graphics (integrated + discrete GPU).
+/// The dedicated-graphics setting is only offered on such machines.
+pub fn is_hybrid_graphics() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let mut intel = false;
+        let mut nvidia = false;
+        let mut amd = false;
+        if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let is_card = name.strip_prefix("card").map(|rest| {
+                    !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+                });
+                if is_card != Some(true) {
+                    continue;
+                }
+                let Ok(vendor) =
+                    std::fs::read_to_string(entry.path().join("device/vendor"))
+                else {
+                    continue;
+                };
+                match vendor.trim().to_lowercase().as_str() {
+                    "0x8086" => intel = true,
+                    "0x10de" => nvidia = true,
+                    "0x1002" => amd = true,
+                    _ => {}
+                }
+            }
+        }
+        (intel && (nvidia || amd)) || (nvidia && amd)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::OnceLock;
+        static HYBRID: OnceLock<bool> = OnceLock::new();
+        *HYBRID.get_or_init(windows_is_hybrid_graphics)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_is_hybrid_graphics() -> bool {
+    let mut cmd = Command::new("powershell");
+    cmd.args([
+        "-NoProfile",
+        "-Command",
+        "(Get-CimInstance Win32_VideoController).Name -join ','",
+    ]);
+    util::hide_console(&mut cmd);
+    let Ok(output) = cmd.output() else {
+        return false;
+    };
+    let names = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    let intel = names.contains("intel");
+    let discrete =
+        names.contains("nvidia") || names.contains("geforce") || names.contains("radeon");
+    intel && discrete
+}
+
+/// Store-only dedicated-graphics setting controls the store executable's
+/// own GPU preference. Game runtimes always get the high-performance
+/// preference — the setting never applies to games.
 pub fn apply_gpu_preferences(runtime_exe: Option<&Path>) {
     #[cfg(target_os = "windows")]
     {
         if let Ok(exe) = std::env::current_exe() {
-            set_windows_gpu_preference(&exe);
+            set_windows_gpu_preference(&exe, dedicated_graphics_enabled());
         }
         if let Some(path) = runtime_exe {
-            set_windows_gpu_preference(path);
+            set_windows_gpu_preference(path, true);
         }
     }
     #[cfg(not(target_os = "windows"))]
@@ -40,22 +110,49 @@ pub fn apply_gpu_preferences(runtime_exe: Option<&Path>) {
 }
 
 #[cfg(target_os = "windows")]
-fn set_windows_gpu_preference(exe: &Path) {
+fn set_windows_gpu_preference(exe: &Path, dedicated: bool) {
     let exe_str = exe.to_string_lossy().to_string();
     let mut cmd = Command::new("reg");
-    cmd.args([
-        "add",
-        r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences",
-        "/v",
-        &exe_str,
-        "/t",
-        "REG_SZ",
-        "/d",
-        "GpuPreference=2;",
-        "/f",
-    ]);
+    if dedicated {
+        cmd.args([
+            "add",
+            r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences",
+            "/v",
+            &exe_str,
+            "/t",
+            "REG_SZ",
+            "/d",
+            "GpuPreference=2;",
+            "/f",
+        ]);
+    } else {
+        cmd.args([
+            "delete",
+            r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences",
+            "/v",
+            &exe_str,
+            "/f",
+        ]);
+    }
     util::hide_console(&mut cmd);
     let _ = cmd.output();
+}
+
+#[cfg(target_os = "linux")]
+/// Apply the store-only dedicated-graphics choice to this process (Linux
+/// WebKitGTK rendering). Must run before the Tauri builder starts the
+/// webview; takes effect on the next store launch after a toggle.
+#[cfg(target_os = "linux")]
+pub fn apply_store_gpu_env() {
+    if !dedicated_graphics_enabled() {
+        return;
+    }
+    if Path::new("/proc/driver/nvidia/version").exists() || Path::new("/sys/module/nvidia").exists()
+    {
+        std::env::set_var("__NV_PRIME_RENDER_OFFLOAD", "1");
+        std::env::set_var("__GLX_VENDOR_LIBRARY_NAME", "nvidia");
+        std::env::set_var("__VK_LAYER_NV_optimus", "NVIDIA_only");
+    }
 }
 
 #[cfg(target_os = "linux")]
