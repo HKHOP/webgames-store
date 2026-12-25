@@ -21,12 +21,12 @@ Games are listed in [`catalog.json`](catalog.json) in this public repository. Th
   - Cache size can be inspected and cleaned from Settings
 - **Per-game ad blocking**: catalog entries can opt out with `"block_ads": false`; games with blocking enabled load the MV3 uBlock Origin Lite extension from the app data extension folder
 - **uBlock Origin Lite**: the official Chromium MV3 build is bundled with the app, unpacked into app data on first game launch, and refreshed when the app ships a newer extension version. Its default enabled rulesets block common ads and trackers. The extension is GPL-3.0; its license and upstream source revisions are included under `src-tauri/resources/`.
-- **Discord Rich Presence**: while a game is running, the launcher shows it as your Discord activity with the catalog's game artwork (icon or preview cover) and clears it when the game window closes. Works whenever a local Discord client is running; if Discord is closed, games launch normally without presence.
+- **Discord Rich Presence**: while a game is running, the launcher shows the catalog game name and artwork, with the current page title on the second line, and clears it when the game window closes. The game window title stays fixed to the catalog game name while pages navigate. Works whenever a local Discord client is running; if Discord is closed, games launch normally without presence.
 - **Per-game launcher** via the `webgames-store` command: `webgames-store --launch <game-id>`
   - Desktop and app menu / Start Menu shortcuts are created on install and removed on uninstall, using the game page's PWA or favicon icon
   - The game window's app id/class matches its desktop entry, so the game icon is also used in the titlebar and taskbar
   - Shortcuts invoke `webgames-store` from `PATH` rather than embedding the app's location; the app/installer registers the command, so moving the app does not break shortcuts
-- **Isolated game data**: each game has its own `profile/` folder passed as Chromium's `--user-data-dir`
+- **Isolated game data**: each game has its own `profile/` folder passed as Chromium's `--user-data-dir`; on Windows, a new profile is initialized headlessly before its first visible game launch
 - **WebGPU + discrete GPU**:
   - Launches games with WebGPU and GPU rasterization enabled (`--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`, `--enable-gpu-rasterization`, `--force-high-performance-gpu`)
   - Windows: registers a high-performance GPU preference (`GpuPreference=2`) for the store and each game's runtime executable in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`

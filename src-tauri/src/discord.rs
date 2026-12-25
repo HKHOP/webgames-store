@@ -15,6 +15,7 @@ pub struct DiscordPresence {
     stream: IpcStream,
     pid: u32,
     cleared: bool,
+    started_at_unix: u64,
 }
 
 fn next_nonce() -> String {
@@ -47,13 +48,18 @@ pub fn artwork_url(entry: &GameEntry) -> &str {
         .unwrap_or("")
 }
 
-pub fn activity_payload(entry: &GameEntry, started_at_unix: u64) -> Value {
+pub fn activity_payload(entry: &GameEntry, started_at_unix: u64, title: Option<&str>) -> Value {
     let mut activity = json!({
         "name": entry.name,
         "details": entry.name,
         "timestamps": { "start": started_at_unix * 1000 },
         "type": 0,
     });
+    if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
+        if title != entry.name {
+            activity["state"] = json!(title);
+        }
+    }
     let artwork = artwork_url(entry);
     if !artwork.is_empty() {
         activity["assets"] = json!({
@@ -210,17 +216,17 @@ impl DiscordPresence {
             stream,
             pid: std::process::id(),
             cleared: false,
+            started_at_unix: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
         };
-        presence.set_activity(entry).ok()?;
+        presence.set_activity(entry, None).ok()?;
         Some(presence)
     }
 
-    fn set_activity(&mut self, entry: &GameEntry) -> Result<(), String> {
-        let started = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let activity = activity_payload(entry, started);
+    fn set_activity(&mut self, entry: &GameEntry, title: Option<&str>) -> Result<(), String> {
+        let activity = activity_payload(entry, self.started_at_unix, title);
         let command = json!({
             "cmd": "SET_ACTIVITY",
             "args": {
@@ -230,6 +236,10 @@ impl DiscordPresence {
             "nonce": next_nonce(),
         });
         write_frame(&mut self.stream, 1, &command)
+    }
+
+    pub fn update_title(&mut self, entry: &GameEntry, title: &str) {
+        let _ = self.set_activity(entry, Some(title));
     }
 
     pub fn clear(&mut self) {
@@ -338,7 +348,7 @@ mod tests {
             "https://example.com/preview.jpg",
             "",
         );
-        let payload = activity_payload(&game, 1234);
+        let payload = activity_payload(&game, 1234, None);
         assert_eq!(payload["name"], "Grand Theft Auto V");
         assert_eq!(payload["details"], "Grand Theft Auto V");
         assert!(payload.get("state").is_none());
@@ -354,7 +364,7 @@ mod tests {
     #[test]
     fn activity_omits_assets_without_artwork() {
         let game = entry("", "", "");
-        let payload = activity_payload(&game, 1234);
+        let payload = activity_payload(&game, 1234, None);
         assert!(payload.get("assets").is_none());
     }
 

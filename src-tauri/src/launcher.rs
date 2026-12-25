@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub fn runtime_exe_in(game_dir: &Path) -> PathBuf {
@@ -193,6 +194,58 @@ fn start_embed_server(id: &str, html: String) -> Result<u16, String> {
     Ok(port)
 }
 
+fn start_title_reporter() -> Result<(u16, Arc<Mutex<String>>), String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|e| format!("Could not start the game title reporter: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("Could not inspect the game title reporter port: {e}"))?
+        .port();
+    let latest = Arc::new(Mutex::new(String::new()));
+    let shared = Arc::clone(&latest);
+    std::thread::spawn(move || {
+        for incoming in listener.incoming() {
+            let Ok(mut stream) = incoming else { continue };
+            let mut request = [0u8; 4096];
+            let Ok(count) = stream.read(&mut request) else { continue };
+            let line = String::from_utf8_lossy(&request[..count]);
+            if let Some(path) = line.lines().next().and_then(|line| line.split_whitespace().nth(1)) {
+                if let Some(encoded) = path.split("title=").nth(1).and_then(|v| v.split('&').next()) {
+                    let title = decode_url_component(encoded);
+                    let title = title.trim();
+                    if !title.is_empty() {
+                        if let Ok(mut value) = shared.lock() {
+                            *value = title.chars().take(128).collect();
+                        }
+                    }
+                }
+            }
+            let _ = stream.write_all(
+                b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+            );
+        }
+    });
+    Ok((port, latest))
+}
+
+fn decode_url_component(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(hex) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
+                decoded.push(hex);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(if bytes[index] == b'+' { b' ' } else { bytes[index] });
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
 fn spawn_launch_host(id: &str) -> Result<(), String> {
     let exe = integration::self_command_path()?;
     let mut cmd = Command::new(exe);
@@ -308,6 +361,9 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
     std::fs::create_dir_all(&profile)
         .map_err(|e| format!("Could not create the game profile folder: {e}"))?;
 
+    #[cfg(target_os = "windows")]
+    initialize_windows_profile(&exe, &profile, id);
+
     apply_gpu_preferences(Some(&exe));
 
     #[cfg(target_os = "linux")]
@@ -327,6 +383,7 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
         game.entry.url.clone()
     };
 
+    let (title_reporter_port, latest_title) = start_title_reporter()?;
     let mut cmd = Command::new(&exe);
     cmd.arg(format!("--app={launch_url}"));
     cmd.arg(format!("--user-data-dir={}", profile.to_string_lossy()));
@@ -367,6 +424,19 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
         if stale_focus.exists() {
             let _ = std::fs::remove_dir_all(stale_focus);
         }
+    }
+    let icon_path = games::find_saved_icon(&dir);
+    match crate::window_title::prepare_extension(
+        &dir,
+        &game.entry.name,
+        title_reporter_port,
+        icon_path.as_deref(),
+    ) {
+        Ok(extension) => extensions.push(extension),
+        Err(err) => util::log_launch_error(
+            id,
+            &format!("Could not prepare the fixed window title extension: {err}"),
+        ),
     }
     if !extensions.is_empty() {
         let list = extensions
@@ -422,11 +492,67 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
     let _ = games::save_installed(&updated);
 
     let mut presence = crate::discord::DiscordPresence::start(&game.entry);
-    let _ = child.wait();
+    let mut last_title = String::new();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => break,
+            Ok(None) => {}
+        }
+        if let Ok(title) = latest_title.lock() {
+            let title = title.clone();
+            if !title.is_empty() && title != last_title {
+                last_title = title.clone();
+                if let Some(presence) = presence.as_mut() {
+                    presence.update_title(&game.entry, &title);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(800));
+    }
     if let Some(presence) = presence.as_mut() {
         presence.clear();
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn initialize_windows_profile(exe: &Path, profile: &Path, id: &str) {
+    // A fresh Chrome for Testing profile can show its first app window before
+    // Chromium has finished initializing the profile. That leaves a blank
+    // window on the first Windows launch; the next launch works after Local
+    // State exists. Initialize the profile headlessly before opening the game.
+    if profile.join("Local State").is_file() {
+        return;
+    }
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = Command::new(exe);
+    cmd.args([
+        "--headless=new",
+        "--disable-gpu",
+        "--disable-extensions",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--dump-dom",
+        "about:blank",
+    ]);
+    cmd.arg(format!("--user-data-dir={}", profile.to_string_lossy()));
+    cmd.creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    match cmd.status() {
+        Ok(status) if status.success() && profile.join("Local State").is_file() => {}
+        Ok(status) => util::log_launch_error(
+            id,
+            &format!("Chrome profile initialization exited with status {status}; continuing launch."),
+        ),
+        Err(err) => util::log_launch_error(
+            id,
+            &format!("Could not initialize the Chrome profile before launch: {err}"),
+        ),
+    }
 }
 
 #[cfg(test)]
