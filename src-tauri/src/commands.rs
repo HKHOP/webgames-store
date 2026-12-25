@@ -104,6 +104,41 @@ async fn prefetch_extensions(
     }
 }
 
+/// Download the per-game extensions a catalog entry declares into that
+/// game's own folder. Failures surface as install warnings (like the shared
+/// extensions) and never fail the install itself; launch only uses what is
+/// already downloaded.
+async fn prefetch_game_extensions(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    entry: &GameEntry,
+    dir: &std::path::Path,
+    game_id: &str,
+) {
+    for extension in &entry.extensions {
+        if let Err(err) =
+            crate::game_extension::ensure_downloaded(Some(app), client, dir, extension, Some(game_id))
+                .await
+        {
+            runtime::emit_progress(
+                app,
+                ProgressEvent {
+                    kind: "install".to_string(),
+                    game_id: Some(game_id.to_string()),
+                    version: None,
+                    stage: "warning".to_string(),
+                    downloaded: 0,
+                    total: None,
+                    message: Some(format!(
+                        "The {} extension could not be downloaded: {err}",
+                        extension.title()
+                    )),
+                },
+            );
+        }
+    }
+}
+
 async fn build_status(
     client: &reqwest::Client,
     latest_result: Option<Result<RuntimeSource, String>>,
@@ -268,6 +303,14 @@ pub async fn install_game(
             ));
         }
     }
+    // Resolve the game's folder up front so its own extensions can land in
+    // it alongside the runtime download below.
+    let folder = match &existing {
+        Some(g) if games::game_dir(g).map(|d| d.is_dir()).unwrap_or(false) => g.folder.clone(),
+        _ => games::unique_folder_for(&entry)?,
+    };
+    let dir = util::games_dir()?.join(&folder);
+
     let source = runtime::resolve_runtime_source(&client).await?;
 
     if let Err(err) =
@@ -287,6 +330,7 @@ pub async fn install_game(
         Some(&game_id),
     )
     .await;
+    prefetch_game_extensions(&app, &client, &entry, &dir, &game_id).await;
 
     runtime::emit_progress(
         &app,
@@ -301,11 +345,6 @@ pub async fn install_game(
         },
     );
 
-    let folder = match &existing {
-        Some(g) if games::game_dir(g).map(|d| d.is_dir()).unwrap_or(false) => g.folder.clone(),
-        _ => games::unique_folder_for(&entry)?,
-    };
-    let dir = util::games_dir()?.join(&folder);
     fs::create_dir_all(dir.join("profile"))
         .map_err(|e| format!("Could not create the game folder: {e}"))?;
 
@@ -492,6 +531,18 @@ pub async fn update_runtimes(
         None,
     )
     .await;
+
+    // Per-game extensions: refresh each installed game's own extensions when
+    // the catalog's URL/checksum/version changed (this also covers the
+    // silent startup check, so catalog updates apply without reinstalling).
+    for game in &installed_now {
+        if game.entry.extensions.is_empty() {
+            continue;
+        }
+        let dir = games::game_dir(game)?;
+        let game_id = game.entry.id.clone();
+        prefetch_game_extensions(&app, &client, &game.entry, &dir, &game_id).await;
+    }
 
     Ok(build_status(&client, Some(Ok(latest))).await)
 }

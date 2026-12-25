@@ -629,6 +629,28 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
             &format!("Could not prepare the external links extension: {err}"),
         ),
     }
+    // Per-game extensions declared in the catalog: they live in this game's
+    // own folder and are loaded only here. Downloads happen at install /
+    // update time, never at launch.
+    if game.entry.extensions.is_empty() {
+        let stale = dir.join("extensions");
+        if stale.exists() {
+            let _ = std::fs::remove_dir_all(stale);
+        }
+    } else {
+        for extension in &game.entry.extensions {
+            match crate::game_extension::cached_extension(&dir, extension) {
+                Some(path) => extensions.push(path),
+                None => util::log_launch_error(
+                    id,
+                    &format!(
+                        "The {} extension for this game has not been downloaded yet. Reinstall or repair the game from the store to download it.",
+                        extension.title()
+                    ),
+                ),
+            }
+        }
+    }
     if !extensions.is_empty() {
         let list = extensions
             .iter()
@@ -770,6 +792,7 @@ mod tests {
             embed_referrer_policy: "no-referrer".to_string(),
             embed_ignore_x_frame: true,
             focus_iframe: false,
+            extensions: Vec::new(),
         };
         let html = build_embed_html(&entry);
         assert!(html.contains("src=\"https://wasmarcade.com/gta-5?a=1\""));

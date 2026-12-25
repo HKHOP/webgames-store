@@ -7,6 +7,7 @@ mod discord;
 mod extension_fetch;
 mod external_links;
 mod focus;
+mod game_extension;
 mod games;
 mod integration;
 mod launcher;

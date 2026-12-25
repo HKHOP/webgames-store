@@ -1260,6 +1260,12 @@ function renderDetail() {
   detailRows.push(['Embed', game.embed ? 'Embedded page' : 'Direct page']);
   if (game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
   if (game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
+  if (Array.isArray(game.extensions) && game.extensions.length) {
+    detailRows.push([
+      'Extensions',
+      game.extensions.map((ext) => ext.name || ext.id).join(', '),
+    ]);
+  }
   const detailRowsHtml = detailRows
     .filter(([, value]) => hasText(String(value ?? '')))
     .map(

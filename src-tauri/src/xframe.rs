@@ -109,7 +109,7 @@ fn augment_extension(destination: &Path) -> Result<(), String> {
 
 /// Return the byte offset where the ZIP payload starts in a CRX file (or 0 for
 /// a plain ZIP).
-fn crx_zip_offset(bytes: &[u8]) -> Result<usize, String> {
+pub(crate) fn crx_zip_offset(bytes: &[u8]) -> Result<usize, String> {
     if bytes.starts_with(b"PK\x03\x04") {
         return Ok(0);
     }

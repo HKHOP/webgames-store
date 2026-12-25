@@ -112,6 +112,66 @@ pub struct GameEntry {
     /// rest of the site chrome.
     #[serde(default)]
     pub focus_iframe: bool,
+    /// Chrome extensions that belong only to this game. They are downloaded
+    /// (with SHA-256 verification when pinned) into the game's own
+    /// `extensions/<id>/` folder during install/repair and loaded only for
+    /// this game's profile — never shared with other games and never
+    /// downloaded at launch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<GameExtension>,
+}
+
+/// A per-game Chrome extension archive (`.zip` or `.crx`) referenced from the
+/// catalog. `url` must be HTTPS; `sha256` and `version` are optional but
+/// recommended — when the catalog changes them, the next install/repair or
+/// runtime-update check re-downloads the extension for that game.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GameExtension {
+    /// Filesystem-safe slug (lowercase letters, digits, `-`, `_`). Unique
+    /// within the game; used as the folder name under `extensions/`.
+    pub id: String,
+    /// Display name shown in Downloads and the game page details.
+    #[serde(default)]
+    pub name: String,
+    /// HTTPS URL of the `.zip`/`.crx` extension archive.
+    pub url: String,
+    /// Expected SHA-256 (64 hex chars) of the archive, when pinned.
+    #[serde(default)]
+    pub sha256: String,
+    /// Extension version label recorded in the installed marker.
+    #[serde(default)]
+    pub version: String,
+}
+
+impl GameExtension {
+    pub fn title(&self) -> &str {
+        let name = self.name.trim();
+        if name.is_empty() {
+            &self.id
+        } else {
+            name
+        }
+    }
+}
+
+pub fn valid_extension_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+fn valid_extension_archive_url(url: &str) -> bool {
+    let url = url.trim();
+    if !url.starts_with("https://") {
+        return false;
+    }
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    path.ends_with(".zip") || path.ends_with(".crx")
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 fn default_block_ads() -> bool {
@@ -174,6 +234,34 @@ fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
             && !(preview.starts_with("https://") || preview.starts_with("http://"))
         {
             return Err(format!("Game '{}' has an invalid preview URL", game.id));
+        }
+        let mut extension_ids = HashSet::new();
+        for extension in &game.extensions {
+            if !valid_extension_id(&extension.id) {
+                return Err(format!(
+                    "Game '{}' has an invalid extension id '{}'",
+                    game.id, extension.id
+                ));
+            }
+            if !extension_ids.insert(extension.id.clone()) {
+                return Err(format!(
+                    "Game '{}' has a duplicate extension id '{}'",
+                    game.id, extension.id
+                ));
+            }
+            if !valid_extension_archive_url(&extension.url) {
+                return Err(format!(
+                    "Game '{}' extension '{}' must link to an https .zip or .crx archive",
+                    game.id, extension.id
+                ));
+            }
+            let sha256 = extension.sha256.trim();
+            if !sha256.is_empty() && !valid_sha256(sha256) {
+                return Err(format!(
+                    "Game '{}' extension '{}' has an invalid sha256",
+                    game.id, extension.id
+                ));
+            }
         }
     }
     Ok(())
@@ -385,6 +473,7 @@ mod tests {
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
             focus_iframe: false,
+            extensions: Vec::new(),
         }
     }
 
@@ -438,6 +527,7 @@ mod tests {
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
             focus_iframe: false,
+            extensions: Vec::new(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -451,6 +541,7 @@ mod tests {
             url: "https://example.com/play".to_string(),
             icon: "https://example.com/icon.png".to_string(),
             app_icon: "https://example.com/favicon.png".to_string(),
+            authors: Vec::new(),
             preview: "https://example.com/preview.png".to_string(),
             block_ads: false,
             embed: true,
@@ -459,6 +550,7 @@ mod tests {
             embed_referrer_policy: "no-referrer".to_string(),
             embed_ignore_x_frame: true,
             focus_iframe: true,
+            extensions: Vec::new(),
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -500,6 +592,7 @@ mod tests {
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
             focus_iframe: false,
+            extensions: Vec::new(),
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();
@@ -507,6 +600,43 @@ mod tests {
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.app_icon = String::new();
         entry.preview = "ftp://example.com/preview.png".to_string();
+        assert!(validate_catalog(&catalog_with(entry)).is_err());
+    }
+
+    #[test]
+    fn validation_accepts_and_rejects_per_game_extensions() {
+        let mut entry = game_with("", "");
+        let extension = GameExtension {
+            id: "hide-site-ui".to_string(),
+            name: "Hide Site UI".to_string(),
+            url: "https://raw.githubusercontent.com/HKHOP/webgames-store/main/extensions/per-game/hide.zip".to_string(),
+            sha256: "a".repeat(64),
+            version: "1".to_string(),
+        };
+        entry.extensions = vec![extension.clone()];
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_ok());
+
+        let mut bad = extension.clone();
+        bad.id = "Hide UI".to_string();
+        entry.extensions = vec![bad];
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
+
+        let mut bad = extension.clone();
+        bad.url = "http://example.com/hide.zip".to_string();
+        entry.extensions = vec![bad];
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
+
+        let mut bad = extension.clone();
+        bad.url = "https://example.com/hide.tar".to_string();
+        entry.extensions = vec![bad];
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
+
+        let mut bad = extension.clone();
+        bad.sha256 = "not-a-sha".to_string();
+        entry.extensions = vec![bad];
+        assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
+
+        entry.extensions = vec![extension.clone(), extension.clone()];
         assert!(validate_catalog(&catalog_with(entry)).is_err());
     }
 }

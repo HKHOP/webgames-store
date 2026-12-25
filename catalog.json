@@ -776,6 +776,146 @@
       "preview": "https://shared.steamstatic.com/store_item_assets/steam/apps/271590/capsule_616x353.jpg",
       "focus_iframe": true,
       "block_ads": true
+    },
+    {
+      "id": "roblox",
+      "name": "Roblox",
+      "authors": [
+        "Roblox Corporation"
+      ],
+      "description": "Create and play millions of user-generated 3D experiences.",
+      "url": "https://www.roblox.com/",
+      "icon": "https://images.rbxcdn.com/905bd722ee0a6ceda3caacde54c0b081.png",
+      "preview": "https://images.rbxcdn.com/5348266ea6c5e67b19d6a814cbbb70f6.jpg",
+      "block_ads": true
+    },
+    {
+      "id": "feverdream",
+      "name": "FIFA Fever Dream",
+      "url": "https://feverdream.freesrv.com/",
+      "icon": "https://feverdream.freesrv.com/icons/icon-512.png",
+      "preview": "https://feverdream.freesrv.com/screenshots/wide.jpg",
+      "block_ads": true
+    },
+    {
+      "id": "strada-passo-sera",
+      "name": "STRADA — Passo Sera",
+      "url": "https://strada-passo-sera.lexn8.chatgpt.site/",
+      "preview": "https://strada-passo-sera.lexn8.chatgpt.site/strada.png",
+      "block_ads": true
+    },
+    {
+      "id": "subway-surfers",
+      "name": "Subway Surfers",
+      "authors": [
+        "Kiloo",
+        "SYBO Games"
+      ],
+      "url": "https://poki.com/se/g/subway-surfers",
+      "icon": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=512,height=512,fit=cover,f=png/51546e43d8d4e544f5a4fa0341d958d3/subway-surfers-logo.png",
+      "preview": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/51546e43d8d4e544f5a4fa0341d958d3/subway-surfers-logo.png",
+      "embed": true,
+      "focus_iframe": true,
+      "block_ads": true
+    },
+    {
+      "id": "minecraft-classic",
+      "name": "Minecraft Classic",
+      "authors": [
+        "Mojang Studios"
+      ],
+      "url": "https://classic.minecraft.net/",
+      "block_ads": true
+    },
+    {
+      "id": "playigi",
+      "name": "Project I.G.I.",
+      "authors": [
+        "Sachal"
+      ],
+      "description": "Browser port of Project I.G.I.: I'm Going In by Sachal.",
+      "url": "http://playigi.com/play.html",
+      "block_ads": true
+    },
+    {
+      "id": "micropolis",
+      "name": "Micropolis",
+      "authors": [
+        "Don Hopkins"
+      ],
+      "description": "Open-source SimCity Classic in the browser, ported by Don Hopkins.",
+      "url": "https://micropolisweb.com/",
+      "icon": "https://micropolisweb.com/favicon.png",
+      "preview": "https://micropolisweb.com/social-preview.jpg",
+      "block_ads": true
+    },
+    {
+      "id": "contra",
+      "name": "Contra",
+      "description": "Unofficial fan-made browser version of the NES run-and-gun.",
+      "url": "https://contragame.dev/",
+      "icon": "https://contragame.dev/assets/icon.webp",
+      "preview": "https://contragame.dev/assets/game-poster.webp",
+      "embed": true,
+      "focus_iframe": true,
+      "block_ads": true
+    },
+    {
+      "id": "omori-web",
+      "name": "OMORI",
+      "url": "http://om-mo-game.bitbucket.io/",
+      "icon": "http://om-mo-game.bitbucket.io/icon/icon.png",
+      "block_ads": true
+    },
+    {
+      "id": "project-vera",
+      "name": "Vera",
+      "description": "Tactical FPS in the browser.",
+      "url": "https://projectvera.vercel.app/",
+      "icon": "https://projectvera.vercel.app/icon-512.png",
+      "block_ads": true
+    },
+    {
+      "id": "airtime",
+      "name": "Airtime",
+      "authors": [
+        "LuxXx"
+      ],
+      "description": "Browser movement game with bit-exact Urban Terror jump physics.",
+      "url": "https://playairtime.com/",
+      "icon": "https://playairtime.com/favicon-32.png",
+      "preview": "https://playairtime.com/og-image.png?v=2",
+      "block_ads": true
+    },
+    {
+      "id": "out-4-blood",
+      "name": "Out 4 Blood",
+      "authors": [
+        "cesharpe"
+      ],
+      "description": "Co-op zombie wave-survival shooter built with Babylon.js.",
+      "url": "https://o4b.io/",
+      "icon": "https://o4b.io/icon.png?icon.3ey6uw7uvak51.png?dpl=20261222-220236-be7b70d8",
+      "preview": "https://o4b.io/opengraph-image.png?opengraph-image.2c3p1r8zenyaw.png?dpl=20261222-220236-be7b70d8",
+      "block_ads": true
+    },
+    {
+      "id": "smuk",
+      "name": "Smuk",
+      "url": "https://smuk.xtrslab.com/",
+      "icon": "https://smuk.xtrslab.com/ikona512.png",
+      "preview": "https://smuk.xtrslab.com/og.jpg",
+      "block_ads": true
+    },
+    {
+      "id": "space-cadet-pinball",
+      "name": "3D Pinball for Windows - Space Cadet",
+      "authors": [
+        "alula"
+      ],
+      "description": "WebAssembly port of Space Cadet Pinball by alula.",
+      "url": "https://pinball.alula.me/",
+      "block_ads": true
     }
   ]
 }

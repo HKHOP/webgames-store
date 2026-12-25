@@ -93,6 +93,21 @@ Edit `catalog.json` in the repository root. Each entry needs an `id`, `name`, an
 | `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
 | `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), downloads and caches the **Ignore X-Frame-Options** extension from this repository's `extensions/` folder (checksum-pinned, tracked in Downloads) into app data and loads it for the game profile. Supplemental static rules add `Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless` to `sub_frame` responses so the wrapped page loads and stays cross-origin isolated inside the local COOP/COEP iframe |
 | `focus_iframe` | no | Defaults to `false`; opens the game page directly and loads a small content-script extension that starts the page's game iframe and hides the rest of the site chrome so the iframe fills the window. Useful for sites whose own top-level page provides COOP/COEP isolation |
+| `extensions` | no | List of per-game Chrome extensions (`.zip`/`.crx`) that belong only to this game — see below |
+
+Per-game `extensions` — each entry needs a filesystem-safe `id`, an HTTPS `url` to a `.zip`/`.crx` archive containing a `manifest.json` at its root (a single wrapping folder is also accepted), and optionally a display `name`, a pinned `sha256`, and a `version`. Installing or repairing the game downloads them (SHA-256 verified when pinned, tracked in Downloads) into that game's own `extensions/<id>/` folder; uninstalling the game deletes them with it. They are loaded only for that game's profile, never for other games, and never downloaded at launch — changing an entry's `url`/`sha256`/`version` in the catalog re-downloads it on the next install/repair or runtime-update check. Host them in this repository's `extensions/per-game/` folder like the shared extensions:
+
+```json
+"extensions": [
+  {
+    "id": "hide-site-ui",
+    "name": "Hide Site UI",
+    "url": "https://raw.githubusercontent.com/HKHOP/webgames-store/main/extensions/per-game/hide-site-ui.zip",
+    "sha256": "…" ,
+    "version": "1"
+  }
+]
+```
 
 ## Development
 

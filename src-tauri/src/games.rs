@@ -298,6 +298,7 @@ mod tests {
             embed_referrer_policy: String::new(),
             embed_ignore_x_frame: false,
             focus_iframe: false,
+            extensions: Vec::new(),
         };
         let mut game = InstalledGame {
             entry: entry.clone(),
