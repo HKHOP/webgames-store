@@ -483,8 +483,10 @@ pub async fn install_game(
     };
     let dir = util::games_dir()?.join(&folder);
 
+    #[cfg(not(target_os = "ios"))]
     let source = runtime::resolve_runtime_source(&client).await?;
 
+    #[cfg(not(target_os = "ios"))]
     if let Err(err) =
         runtime::ensure_cached(Some(&app), &client, &source, "install", Some(&game_id)).await
     {
@@ -494,6 +496,7 @@ pub async fn install_game(
 
     // Extensions download with the runtime (additional tracked downloads),
     // including re-downloads when the hosted builds have been updated.
+    #[cfg(not(target_os = "ios"))]
     prefetch_extensions(
         &app,
         &client,
@@ -502,8 +505,10 @@ pub async fn install_game(
         Some(&game_id),
     )
     .await;
+    #[cfg(not(target_os = "ios"))]
     prefetch_game_extensions(&app, &client, &entry, &dir, &game_id).await;
 
+    #[cfg(not(target_os = "ios"))]
     runtime::emit_progress(
         &app,
         ProgressEvent {
@@ -517,10 +522,13 @@ pub async fn install_game(
         },
     );
 
+    #[cfg(not(target_os = "ios"))]
     fs::create_dir_all(dir.join("profile"))
         .map_err(|e| format!("Could not create the game folder: {e}"))?;
 
+    #[cfg(not(target_os = "ios"))]
     let cached_dir = runtime::cached_version_dir(&source.version)?;
+    #[cfg(not(target_os = "ios"))]
     runtime::link_runtime(&cached_dir, &dir)?;
 
     let icon = match games::download_icon(&client, &entry, &dir).await {
@@ -531,7 +539,12 @@ pub async fn install_game(
     let installed = InstalledGame {
         entry: entry.clone(),
         folder,
-        runtime_version: source.version.clone(),
+        runtime_version: {
+            #[cfg(target_os = "ios")]
+            { String::new() }
+            #[cfg(not(target_os = "ios"))]
+            { source.version.clone() }
+        },
         installed_at: existing
             .as_ref()
             .map(|g| g.installed_at)
@@ -539,8 +552,10 @@ pub async fn install_game(
         last_launched_at: existing.as_ref().and_then(|g| g.last_launched_at),
     };
     games::save_installed(&installed)?;
+    #[cfg(not(target_os = "ios"))]
     launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
 
+    #[cfg(not(target_os = "ios"))]
     if let Err(err) = shortcuts::create_shortcuts(&installed, icon.as_deref()) {
         runtime::emit_progress(
             &app,
@@ -556,6 +571,7 @@ pub async fn install_game(
         );
     }
 
+    #[cfg(not(target_os = "ios"))]
     runtime::emit_progress(
         &app,
         ProgressEvent {
@@ -576,6 +592,7 @@ pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Resu
     let _guard = state.op_lock.lock().await;
     let game = games::find_installed(&game_id)?
         .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
+    #[cfg(not(target_os = "ios"))]
     if launcher::is_installed_game_running(&game)? {
         return Err(format!(
             "{} is running. Close it before uninstalling it.",
@@ -593,18 +610,34 @@ pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn launch_game(game_id: String) -> Result<(), String> {
-    launcher::launch_installed_game(&game_id)
+pub async fn launch_game(game_id: String) -> Result<Option<String>, String> {
+    #[cfg(target_os = "ios")]
+    {
+        let game = games::find_installed(&game_id)?
+            .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
+        Ok(Some(game.entry.url))
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        launcher::launch_installed_game(&game_id)?;
+        Ok(None)
+    }
 }
 
 #[tauri::command]
 pub fn running_games() -> Result<Vec<String>, String> {
-    launcher::running_installed_games()
+    #[cfg(target_os = "ios")]
+    { Ok(Vec::new()) }
+    #[cfg(not(target_os = "ios"))]
+    { launcher::running_installed_games() }
 }
 
 #[tauri::command]
 pub async fn close_game(game_id: String) -> Result<(), String> {
-    launcher::close_installed_game(&game_id)
+    #[cfg(target_os = "ios")]
+    { let _ = game_id; Ok(()) }
+    #[cfg(not(target_os = "ios"))]
+    { launcher::close_installed_game(&game_id) }
 }
 
 #[tauri::command]
@@ -801,6 +834,11 @@ pub fn set_dedicated_graphics(enabled: bool) -> Result<AppSettingsView, String> 
 #[tauri::command]
 pub fn get_app_version() -> String {
     updater::current_version().to_string()
+}
+
+#[tauri::command]
+pub fn get_platform() -> &'static str {
+    if cfg!(target_os = "ios") { "ios" } else { "desktop" }
 }
 
 #[tauri::command]

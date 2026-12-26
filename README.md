@@ -77,6 +77,25 @@ Built locally, the AppImage lands in `src-tauri/target/release/bundle/appimage/`
 
 Run the `WebGames Store*-setup.exe` from the release (or `src-tauri/target/release/bundle/nsis/` when built on Windows, `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/` when cross-compiled). It is a per-user installer — no admin rights required — that installs to `%LOCALAPPDATA%\WebGames Store`, puts the install directory on the user `PATH`, creates desktop and Start Menu shortcuts, and removes the `PATH` entry on uninstall. The app also maintains a `webgames-store.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps`, so the command keeps working even if the executable is moved.
 
+### iOS and iPadOS
+
+The iOS/iPadOS app uses the system WebKit webview and does not download Chromium or Chrome extensions. Installing a game saves its catalog entry locally; Play opens its URL in an in-app webview with a Back to store control. Games that prohibit framing with `X-Frame-Options` or CSP may not render in this view. This mobile path does not provide extension-based ad blocking, extensions, or separate game processes.
+
+The iOS commands only exist in the macOS Tauri CLI (`tauri ios ...`), so builds are produced on the `ios-unsigned` job of `.github/workflows/build.yml` on a GitHub macOS runner. That job needs no Apple certificate or secrets: it creates the Xcode project with `tauri ios init` and builds with `tauri ios build --no-sign`, which archives without codesigning and packs an **unsigned** IPA. On tagged releases the IPA (`WebGames Store.ipa`) is attached to the GitHub release; every push/PR also uploads it as the `webgames-store-ios-unsigned-ipa` artifact.
+
+Sideload that IPA with SideStore/AltStore (they sign it on-device with your Apple ID). Nothing is published to the App Store and no signing configuration is stored in the repository.
+
+On a Mac with Xcode the same steps can be run locally:
+
+```bash
+npm run ios:init
+npm run ios:dev
+npm run ios:build
+npm run ios:build:unsigned   # unsigned IPA for sideloading
+```
+
+`ios:init` creates the Tauri Xcode project under `src-tauri/gen/apple`; generated files are not checked in. The configured minimum OS version is iOS 15.
+
 ## Catalog format
 
 Edit `catalog.json` in the repository root. Each entry needs a unique `id`, a non-empty `name`, and an `http(s)` `url`; cover art, icons, and descriptions are loaded from that URL's own link preview at runtime and cached locally in `link-preview-cache.json`.
@@ -140,17 +159,17 @@ The store merges every catalog link configured in Settings (default: this reposi
 
 ## How it works
 
-**Startup:** the cached catalog renders instantly (`load_cached_catalog`), then a background refresh fetches the JSON, caches it, syncs installed games' metadata, and returns — the store updates in place. Link previews for entries whose 7-day cache has expired refresh in a background pass (announced via a `catalog-enriched` event), and the startup runtime check then also verifies Chromium and extension updates. Opening a game whose preview/icon/description is still missing fetches just that page on demand.
+**Startup:** the cached catalog renders instantly (`load_cached_catalog`), then a background refresh fetches the JSON, caches it, syncs installed games' metadata, and returns — the store updates in place. Link previews for entries whose 7-day cache has expired refresh in a background pass (announced via a `catalog-enriched` event). Linux and Windows also check Chromium and extension updates; iOS/iPadOS skip that check. Opening a game whose preview/icon/description is still missing fetches just that page on demand.
 
-**Install:** the Chromium runtime is resolved (latest stable, or the cached copy), extensions the game needs are downloaded and verified, the runtime is hard-linked into the game folder, the icon is downloaded (center-cropped to square), shortcuts are created, and the game is recorded in its folder's `game.json`.
+**Install:** on Linux and Windows the Chromium runtime is resolved (latest stable, or the cached copy), extensions the game needs are downloaded and verified, the runtime is hard-linked into the game folder, the icon is downloaded, shortcuts are created, and the game is recorded in its folder's `game.json`. On iOS/iPadOS, installation stores only the game metadata and icon; no Chromium runtime or extensions are downloaded.
 
-**Launch:** Play and shortcuts run `webgames-store --launch <game-id>`, which the executable handles before the GUI starts — so closing the Store doesn't end the game. The launcher finds the installed game, refreshes its shortcuts on Linux, assembles the extension list (ad blocker, X-Frame/content/window-title/external-links helpers, and the game's own extensions), spawns the game's Chromium with `--app=<url>` and `--user-data-dir=<game>/profile`, and waits for the window to exit, keeping the embed wrapper and Discord presence alive meanwhile. If a launch fails, the error is written to `<data folder>/logs/launcher.log`. Closing the Store window is also safe for games started from Play, since they run under the detached `--launch` process.
+**Launch:** Linux and Windows Play/shortcuts run `webgames-store --launch <game-id>`, which starts a separate Chromium process with the game's extensions and profile. On iOS/iPadOS, Play loads the game URL in an in-app WebKit iframe, with a Back to store control; frame-blocking sites may not work there.
 
 **Data folder layout** (under the per-OS data dir above):
 
 | Path | Contents |
 | --- | --- |
-| `games/<Game>/` | `game.json`, `profile/`, hard-linked `runtime/`, icon, per-game `extensions/` |
+| `games/<Game>/` | `game.json`, icon; Linux/Windows also have `profile/`, hard-linked `runtime/`, and optional per-game `extensions/` |
 | `runtime/<version>/` | Shared Chrome for Testing cache |
 | `extensions/` | Extracted shared extensions, install markers, and the `.archives/` download cache |
 | `catalog-cache.json` | Last fetched catalog (rendered instantly on startup) |

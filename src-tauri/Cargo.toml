@@ -1,10 +1,15 @@
 [package]
 name = "webgames-store"
-version = "0.1.20"
+version = "0.1.21"
 description = "A cross-platform store for web-based games"
 authors = ["HKHOP"]
 license = "MIT"
 edition = "2021"
+
+[lib]
+name = "webgames_store_lib"
+path = "src/lib.rs"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "webgames-store"

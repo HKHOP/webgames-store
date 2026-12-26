@@ -42,6 +42,8 @@ const state = {
   stopping: null,
   running: new Set(),
   runtimeStatus: null,
+  platform: 'desktop',
+  mobileGameUrl: null,
   appSettings: { dedicatedGraphics: true, hybridGraphics: false },
   runtimeBusy: false,
   runtimeProgress: null,
@@ -1314,16 +1316,16 @@ function renderDetail() {
       'Last played',
       installed.last_launched_at ? formatDate(installed.last_launched_at) : 'Never',
     ]);
-    detailRows.push(['Chromium', installed.runtime_version || '—']);
+    if (state.platform !== 'ios') detailRows.push(['Chromium', installed.runtime_version || '—']);
     if (installed.folder) detailRows.push(['Folder', installed.folder]);
-  } else if (state.runtimeStatus?.latest_version) {
+  } else if (state.platform !== 'ios' && state.runtimeStatus?.latest_version) {
     detailRows.push(['Chromium', state.runtimeStatus.latest_version]);
   }
-  detailRows.push(['Ad blocking', game.block_ads ? 'On' : 'Off']);
-  detailRows.push(['Embed', game.embed ? 'Embedded page' : 'Direct page']);
-  if (game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
-  if (game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
-  if (Array.isArray(game.extensions) && game.extensions.length) {
+  if (state.platform !== 'ios') detailRows.push(['Ad blocking', game.block_ads ? 'On' : 'Off']);
+  detailRows.push(['Open mode', state.platform === 'ios' ? 'WebKit in-app view' : (game.embed ? 'Embedded page' : 'Direct page')]);
+  if (state.platform !== 'ios' && game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
+  if (state.platform !== 'ios' && game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
+  if (state.platform !== 'ios' && Array.isArray(game.extensions) && game.extensions.length) {
     detailRows.push([
       'Extensions',
       game.extensions.map((ext) => ext.name || ext.id).join(', '),
@@ -1518,7 +1520,7 @@ function renderSettings() {
         </div>
       </div>
 
-      <div class="panel">
+      <div class="panel storage-panel">
         <h3>Storage</h3>
         <code>${esc(st?.data_dir || '')}</code>
         <div class="stats-row">
@@ -1534,7 +1536,7 @@ function renderSettings() {
         </div>
       </div>
 
-      ${state.appSettings.hybridGraphics ? `<div class="panel">
+      ${state.platform !== 'ios' && state.appSettings.hybridGraphics ? `<div class="panel">
         <h3>Graphics</h3>
         <label class="setting-toggle">
           <input id="dedicated-graphics-toggle" type="checkbox" ${state.appSettings.dedicatedGraphics ? 'checked' : ''} />
@@ -1542,7 +1544,7 @@ function renderSettings() {
         </label>
       </div>` : ''}
 
-      <div class="panel wide">
+      <div class="panel wide runtime-panel">
         <h3>Chromium runtime</h3>
         <div class="runtime-status-line">${statusTags}</div>
         ${runtimeError}
@@ -1557,7 +1559,7 @@ function renderSettings() {
         </div>
       </div>
 
-      <div class="panel wide">
+      <div class="panel wide updater-panel">
         <h3>Updater</h3>
         <div class="runtime-status-line">${updateTags}</div>
         ${
@@ -1875,6 +1877,7 @@ async function fetchAppSettings() {
 }
 
 async function refreshRuntimeStatus() {
+  if (state.platform === 'ios') return;
   try {
     state.runtimeStatus = await invoke('get_runtime_status');
   } catch (error) {
@@ -2011,7 +2014,12 @@ async function launchGame(id) {
   state.launching[id] = true;
   render();
   try {
-    await invoke('launch_game', { gameId: id });
+    const gameUrl = await invoke('launch_game', { gameId: id });
+    if (state.platform === 'ios' && gameUrl) {
+      state.mobileGameUrl = gameUrl;
+      showMobileGame(gameUrl, name);
+      return;
+    }
     toast(`Launching ${name}…`, 'success');
     const started = await waitForRunning(id, true);
     if (!started) toast(`Could not detect ${name} starting. Check the launcher log.`, 'error', 6000);
@@ -2284,6 +2292,7 @@ async function handleProgress(p) {
 }
 
 function bindEvents() {
+  document.getElementById('mobile-game-back')?.addEventListener('click', closeMobileGame);
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.view));
   });
@@ -2377,6 +2386,12 @@ function bindEvents() {
 
 async function init() {
   state.downloadHistory = loadDownloadHistory();
+  try {
+    state.platform = await invoke('get_platform');
+    document.body.classList.toggle('ios-platform', state.platform === 'ios');
+  } catch (error) {
+    console.error(error);
+  }
   bindEvents();
   try {
     await listen('store-progress', (event) => {
@@ -2400,17 +2415,35 @@ async function init() {
   // Show the cached catalog instantly, then refresh it in the background.
   // loadCachedCatalog also fetches the installed list after its backend
   // sync (see there) — fetching it here in parallel would race that sync.
-  await Promise.all([fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), refreshRunningGames()]);
+  await Promise.all([fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), ...(state.platform === 'ios' ? [] : [refreshRunningGames()])]);
   render();
   fetchCatalog(false, true);
-  checkForUpdate(true);
-  runRuntimeUpdate(true);
-  setInterval(refreshRunningGames, 1000);
+  if (state.platform !== 'ios') {
+    checkForUpdate(true);
+    runRuntimeUpdate(true);
+    setInterval(refreshRunningGames, 1000);
+  }
   setInterval(sampleDownloadSpeeds, 500);
   window.addEventListener('focus', refreshRunningGames);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshRunningGames();
   });
+}
+
+function showMobileGame(url, name) {
+  const panel = document.getElementById('mobile-game');
+  document.getElementById('mobile-game-title').textContent = name;
+  document.getElementById('mobile-game-frame').src = url;
+  panel.classList.remove('hidden');
+  panel.setAttribute('aria-hidden', 'false');
+}
+
+function closeMobileGame() {
+  const panel = document.getElementById('mobile-game');
+  document.getElementById('mobile-game-frame').src = 'about:blank';
+  panel.classList.add('hidden');
+  panel.setAttribute('aria-hidden', 'true');
+  state.mobileGameUrl = null;
 }
 
 window.addEventListener('DOMContentLoaded', init);
