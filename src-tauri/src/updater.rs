@@ -312,59 +312,75 @@ fn progress(
     );
 }
 
-async fn download(
+const DOWNLOAD_MAX_ATTEMPTS: u32 = 3;
+
+fn expected_total(
+    asset_size: u64,
+    content_length: Option<u64>,
+    offset: u64,
+    resumed: bool,
+) -> Option<u64> {
+    if asset_size > 0 {
+        return Some(asset_size);
+    }
+    content_length.map(|len| if resumed { offset + len } else { len })
+}
+
+/// One download attempt starting at `offset` bytes already in the `.part`
+/// file (0 = fresh). Resumes with a Range request when the server agrees
+/// (206); otherwise restarts from scratch. Returns bytes now in the file.
+async fn download_attempt(
     app: &AppHandle,
     client: &reqwest::Client,
     info: &UpdateInfo,
-) -> Result<PathBuf, String> {
-    let url = info.asset_url.trim();
-    let parsed = reqwest::Url::parse(url).map_err(|e| format!("Invalid update URL: {e}"))?;
-    if parsed.scheme() != "https"
-        || !matches!(
-            parsed.host_str(),
-            Some("github.com" | "api.github.com" | "objects.githubusercontent.com")
-        )
-    {
-        return Err("The update download URL is not a trusted GitHub URL.".to_string());
+    url: &str,
+    part: &Path,
+    offset: u64,
+) -> Result<u64, String> {
+    let mut request = client.get(url);
+    if offset > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
     }
-
-    let response = client
-        .get(url)
-        .timeout(Duration::from_secs(30))
+    // No request timeout: reqwest's `.timeout()` covers the whole body
+    // download, which aborts large files on slow connections mid-stream
+    // ("error decoding response body"). Interruptions are handled by
+    // resuming (below) instead.
+    let response = request
         .send()
         .await
         .map_err(|e| format!("Could not download the update: {e}"))?;
+    let status = response.status();
+    if offset > 0 && status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        return Ok(offset);
+    }
     let response = response
         .error_for_status()
         .map_err(|e| format!("Update download failed: {e}"))?;
-    let total = response
-        .content_length()
-        .or((info.asset_size > 0).then_some(info.asset_size));
+    let resumed = offset > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT;
+    let total = expected_total(
+        info.asset_size,
+        response.content_length(),
+        offset,
+        resumed,
+    );
 
-    let dir = util::app_data_dir()?.join("updates");
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| format!("Could not create the update folder: {e}"))?;
-    let extension = Path::new(&info.asset_name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_else(|| installer_extension());
-    let file_name = format!("WebGames_Store_{}.{}", info.latest_version, extension);
-    let part = dir.join(format!("{file_name}.part"));
-    let final_path = dir.join(&file_name);
-    let _ = tokio::fs::remove_file(&part).await;
-
-    let mut file = tokio::fs::File::create(&part)
-        .await
-        .map_err(|e| format!("Could not create the update file: {e}"))?;
+    let mut file = if resumed {
+        tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(part)
+            .await
+    } else {
+        tokio::fs::File::create(part).await
+    }
+    .map_err(|e| format!("Could not create the update file: {e}"))?;
+    let mut downloaded = if resumed { offset } else { 0 };
     let mut stream = response.bytes_stream();
-    let mut downloaded = 0u64;
     let mut last_emit = Instant::now() - Duration::from_secs(1);
     progress(
         app,
         info,
         "downloading",
-        0,
+        downloaded,
         total,
         format!("Downloading WebGames Store {}", info.latest_version),
     );
@@ -389,7 +405,90 @@ async fn download(
     file.flush()
         .await
         .map_err(|e| format!("Could not finish the update download: {e}"))?;
-    drop(file);
+    Ok(downloaded)
+}
+
+async fn download(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    info: &UpdateInfo,
+) -> Result<PathBuf, String> {
+    let url = info.asset_url.trim();
+    let parsed = reqwest::Url::parse(url).map_err(|e| format!("Invalid update URL: {e}"))?;
+    if parsed.scheme() != "https"
+        || !matches!(
+            parsed.host_str(),
+            Some("github.com" | "api.github.com" | "objects.githubusercontent.com")
+        )
+    {
+        return Err("The update download URL is not a trusted GitHub URL.".to_string());
+    }
+
+    let dir = util::app_data_dir()?.join("updates");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("Could not create the update folder: {e}"))?;
+    let extension = Path::new(&info.asset_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_else(|| installer_extension());
+    let file_name = format!("WebGames_Store_{}.{}", info.latest_version, extension);
+    let part = dir.join(format!("{file_name}.part"));
+    let final_path = dir.join(&file_name);
+
+    // Resume from any partial download (e.g. an earlier interrupted
+    // attempt), retrying a few times before giving up.
+    let expected = (info.asset_size > 0).then_some(info.asset_size);
+    let mut downloaded = tokio::fs::metadata(&part)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0);
+    if expected.map(|e| downloaded > e).unwrap_or(false) {
+        // Partial is larger than the asset itself — corrupt, start over.
+        let _ = tokio::fs::remove_file(&part).await;
+        downloaded = 0;
+    }
+    let mut last_err = String::new();
+    for attempt in 0..DOWNLOAD_MAX_ATTEMPTS {
+        match download_attempt(app, client, info, url, &part, downloaded).await {
+            Ok(size) => {
+                downloaded = size;
+                last_err.clear();
+                break;
+            }
+            Err(err) => {
+                last_err = err;
+                downloaded = tokio::fs::metadata(&part)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(downloaded);
+                if attempt + 1 < DOWNLOAD_MAX_ATTEMPTS {
+                    progress(
+                        app,
+                        info,
+                        "downloading",
+                        downloaded,
+                        expected,
+                        format!(
+                            "Download interrupted — resuming ({})…",
+                            attempted_size(downloaded, expected)
+                        ),
+                    );
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+        }
+    }
+    if !last_err.is_empty() {
+        return Err(last_err);
+    }
+    if let Some(expected) = expected {
+        if downloaded != expected {
+            return Err(format!(
+                "Update download is incomplete ({downloaded} of {expected} bytes) and was discarded."
+            ));
+        }
+    }
     let _ = tokio::fs::remove_file(&final_path).await;
     tokio::fs::rename(&part, &final_path)
         .await
@@ -399,10 +498,17 @@ async fn download(
         info,
         "downloading",
         downloaded,
-        total,
+        expected,
         format!("Downloaded WebGames Store {}", info.latest_version),
     );
     Ok(final_path)
+}
+
+fn attempted_size(downloaded: u64, expected: Option<u64>) -> String {
+    match expected {
+        Some(total) => format!("{downloaded} of {total} bytes"),
+        None => format!("{downloaded} bytes"),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -546,6 +652,17 @@ mod tests {
         } else if cfg!(target_os = "linux") {
             assert!(info.asset_name.ends_with(".AppImage"));
         }
+    }
+
+    #[test]
+    fn expected_total_accounts_for_resumed_downloads() {
+        // Asset size from the release metadata always wins.
+        assert_eq!(expected_total(100, Some(90), 10, true), Some(100));
+        assert_eq!(expected_total(100, None, 0, false), Some(100));
+        // Without it, a resumed response only carries the remaining bytes.
+        assert_eq!(expected_total(0, Some(90), 10, true), Some(100));
+        assert_eq!(expected_total(0, Some(100), 0, false), Some(100));
+        assert_eq!(expected_total(0, None, 10, true), None);
     }
 
     #[test]

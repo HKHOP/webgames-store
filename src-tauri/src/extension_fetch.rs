@@ -186,9 +186,10 @@ async fn download_inner(
         return Ok(dest);
     }
 
+    // No request timeout: reqwest's `.timeout()` covers the whole body
+    // download, which aborts large archives on slow connections mid-stream.
     let response = client
         .get(&spec.url)
-        .timeout(Duration::from_secs(60))
         .send()
         .await
         .map_err(|e| format!("Could not download {}: {e}", spec.title))?;

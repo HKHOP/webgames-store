@@ -222,9 +222,10 @@ async fn download_archive(
     dest_dir: &Path,
 ) -> Result<PathBuf, String> {
     let title = extension.title();
+    // No request timeout (it would abort the body download on slow
+    // connections mid-stream).
     let response = client
         .get(extension.url.trim())
-        .timeout(Duration::from_secs(60))
         .send()
         .await
         .map_err(|e| format!("Could not download {title}: {e}"))?;
