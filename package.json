@@ -1,7 +1,7 @@
 {
   "name": "webgames-store",
   "private": true,
-  "version": "0.1.22",
+  "version": "0.1.23",
   "license": "MIT",
   "scripts": {
     "tauri": "tauri",
@@ -10,10 +10,8 @@
     "build:appimage": "tauri build --bundles appimage",
     "build:windows": "tauri build --bundles nsis",
     "build:windows-cross": "tauri build --target x86_64-pc-windows-gnu --bundles nsis",
-    "ios:init": "tauri ios init",
-    "ios:dev": "tauri ios dev",
-    "ios:build": "tauri ios build",
-    "ios:build:unsigned": "tauri ios build --no-sign",
+    "android:build": "sh scripts/build-android.sh",
+    "release:local": "sh scripts/release-local.sh",
     "icon": "tauri icon",
     "version:bump": "node scripts/bump-version.mjs"
   },

@@ -1,0 +1,61 @@
+package com.hkhop.webgamesstore
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+
+/**
+ * The store shell: a full-window WebView showing the shared UI from assets/ui
+ * (copied from the repository's ui/ folder at build time) with the Kotlin
+ * backend exposed to it as `window.WGSAndroid`.
+ */
+class MainActivity : Activity() {
+  private lateinit var webView: WebView
+
+  @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    val backend = StoreBackend(this)
+    GameView.attach(this)
+
+    webView = WebView(this).apply {
+      setBackgroundColor(Color.parseColor("#07060e"))
+      settings.javaScriptEnabled = true
+      settings.domStorageEnabled = true
+      settings.allowFileAccess = true
+      settings.mediaPlaybackRequiresUserGesture = false
+      settings.setSupportZoom(false)
+      settings.builtInZoomControls = false
+      settings.displayZoomControls = false
+      settings.cacheMode = WebSettings.LOAD_DEFAULT
+      webViewClient = WebViewClient()
+      addJavascriptInterface(Bridge(backend), "WGSAndroid")
+    }
+
+    setContentView(
+        webView, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    if (savedInstanceState == null) {
+      webView.loadUrl("file:///android_asset/ui/index.html")
+    }
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onBackPressed() {
+    if (GameView.isOpen) {
+      GameView.close()
+      return
+    }
+    super.onBackPressed()
+  }
+
+  override fun onDestroy() {
+    GameView.close()
+    super.onDestroy()
+  }
+}

@@ -1,6 +1,6 @@
 /node_modules
-/src-tauri/target
-/src-tauri/gen/schemas
+/desktop/target
+/desktop/gen/schemas
 *.log
 .DS_Store
 AGENTS.md

@@ -2103,22 +2103,22 @@ button {
     display: none;
   }
 }
-body.ios-platform .runtime-banner,
-body.ios-platform #forced-banner,
-body.ios-platform .storage-panel,
-body.ios-platform .runtime-panel,
-body.ios-platform .updater-panel { display: none !important; }
+body.mobile-platform .runtime-banner,
+body.mobile-platform #forced-banner,
+body.mobile-platform .storage-panel,
+body.mobile-platform .runtime-panel,
+body.mobile-platform .updater-panel { display: none !important; }
 
-/* iOS/iPadOS: keep the sidebar (and its refresh button) and the main column
-   clear of the notch, status bar and home indicator. */
-body.ios-platform {
+/* Mobile: keep the sidebar (and its refresh button) and the main column clear
+   of the notch, status bar and home indicator / gesture bar. */
+body.mobile-platform {
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
 }
-body.ios-platform .sidebar {
+body.mobile-platform .sidebar {
   padding: calc(22px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
 }
-body.ios-platform .main {
+body.mobile-platform .main {
   padding-right: calc(22px + env(safe-area-inset-right));
   padding-bottom: calc(40px + env(safe-area-inset-bottom));
 }

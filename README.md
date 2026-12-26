@@ -1,11 +1,21 @@
 # WebGames Store
 
-A cross-platform (Windows + Linux) desktop store for web-based games, built with **Rust**, **Tauri v2**, and a plain HTML/CSS/JS frontend (no bundler).
+A cross-platform store for web-based games. One shared store UI (plain HTML/CSS/JS) runs inside
+three native shells, and every shell talks to its backend through the same small `invoke` bridge:
 
-Games are listed in [`catalog.json`](catalog.json) in this repository. The catalog only links to game pages — no game files are bundled or rehosted. The app fetches the catalog on startup, enriches each entry with that page's own link-preview metadata (preview image, icon, description), and installs games into isolated per-game folders that share a single downloaded Chromium runtime.
+| Shell | Folder | Stack | Games run in |
+| --- | --- | --- | --- |
+| Desktop: Linux + Windows | `desktop/` | Rust + Tauri v2 | bundled Chrome for Testing + extensions |
+| Android 9+ | `android/` | Kotlin (Gradle, Android SDK 35) | system `WebView`, no extensions |
+| iOS / iPadOS 15+ | `ios/` | Swift / SwiftUI | `WKWebView`, no extensions |
+
+Games are listed in [`catalog.json`](catalog.json) in this repository. The catalog only links to game pages — no game files are bundled or rehosted. The app fetches the catalog on startup, enriches each entry with that page's own link-preview metadata (preview image, icon, description), and installs games into isolated per-game folders.
 
 - **App id:** `com.hkhop.webgamesstore`
-- **Runtime data:** `~/.local/share/webgames-store` on Linux, `%LOCALAPPDATA%\WebGamesStore` on Windows
+- **Desktop runtime data:** `~/.local/share/webgames-store` on Linux, `%LOCALAPPDATA%\WebGamesStore` on Windows
+- **Mobile data:** the app's own private folder (`games/<Game>/game.json`)
+- **Builds:** desktop and Android are compiled locally on the maintainer's laptop; GitHub only
+  compiles the iOS app (it needs macOS + Xcode) and attaches its IPA to the release
 
 ## Features
 
@@ -71,30 +81,41 @@ chmod +x WebGames_Store*.AppImage
 
 On first launch the AppImage installs itself to `~/Applications/WebGames_Store.AppImage` (running a newer AppImage later replaces that copy), registers the `webgames-store` command in `~/.local/bin` (adding it to your `PATH` if needed), and installs the application-menu entry, desktop shortcut, and icons under `~/.local/share`. The desktop entry and GTK app id are both `com.hkhop.webgamesstore`, so KDE/Wayland associates windows with the right icon. After the first run, the downloaded file can be moved or deleted.
 
-Built locally, the AppImage lands in `src-tauri/target/release/bundle/appimage/`.
+Built locally, the AppImage lands in `desktop/target/release/bundle/appimage/`.
 
 ### Windows (NSIS installer)
 
-Run the `WebGames Store*-setup.exe` from the release (or `src-tauri/target/release/bundle/nsis/` when built on Windows, `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/` when cross-compiled). It is a per-user installer — no admin rights required — that installs to `%LOCALAPPDATA%\WebGames Store`, puts the install directory on the user `PATH`, creates desktop and Start Menu shortcuts, and removes the `PATH` entry on uninstall. The app also maintains a `webgames-store.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps`, so the command keeps working even if the executable is moved.
+Run the `WebGames Store*-setup.exe` from the release (or `desktop/target/release/bundle/nsis/` when built on Windows, `desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/` when cross-compiled). It is a per-user installer — no admin rights required — that installs to `%LOCALAPPDATA%\WebGames Store`, puts the install directory on the user `PATH`, creates desktop and Start Menu shortcuts, and removes the `PATH` entry on uninstall. The app also maintains a `webgames-store.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps`, so the command keeps working even if the executable is moved.
 
 ### iOS and iPadOS
 
-The iOS/iPadOS app uses the system WebKit webview and does not download Chromium or Chrome extensions. Installing a game saves its catalog entry locally; Play opens its URL in an in-app webview with a Back to store control. Games that prohibit framing with `X-Frame-Options` or CSP may not render in this view. This mobile path does not provide extension-based ad blocking, extensions, or separate game processes.
+A native SwiftUI app in `ios/`. `ios/Sources/WebGamesStoreApp.swift` shows the shared `ui/` files in
+a `WKWebView` and bridges the UI commands over a `WKScriptMessageHandler` named `wgs`;
+`ios/Sources/StoreBackend.swift` implements the mobile commands (catalog fetch/cache, installed
+games, launch). Play opens the game in a full-screen `WKWebView` over the store (top-level load, so
+frame-blocking sites work), pinch zoom off, with a floating ✕. Games that need browser extensions
+are refused. `ios/project.yml` is an [XcodeGen](https://github.com/yonaskolb/XcodeGen) manifest —
+`xcodegen generate` in `ios/` makes the Xcode project (bundle id `com.hkhop.webgamesstore`, iOS 15
+minimum). On a Mac with Xcode an unsigned IPA for SideStore/AltStore is built with
+`CODE_SIGNING_ALLOWED=NO` and packed from the resulting `.app`. Swift/UIKit cannot be compiled on
+Linux, so this shell is not part of the local build.
 
-The iOS commands only exist in the macOS Tauri CLI (`tauri ios ...`), so builds are produced on the `ios-unsigned` job of `.github/workflows/build.yml` on a GitHub macOS runner. That job needs no Apple certificate or secrets: it creates the Xcode project with `tauri ios init` and builds with `tauri ios build --no-sign`, which archives without codesigning and packs an **unsigned** IPA. On tagged releases the IPA (`WebGames Store.ipa`) is attached to the GitHub release; every push/PR also uploads it as the `webgames-store-ios-unsigned-ipa` artifact.
+### Android
 
-Sideload that IPA with SideStore/AltStore (they sign it on-device with your Apple ID). Nothing is published to the App Store and no signing configuration is stored in the repository.
+A native Kotlin app in `android/` (plain Android framework — no AndroidX, no Tauri). `MainActivity`
+hosts the shared `ui/` files in a `WebView` loaded from `file:///android_asset/ui/index.html`;
+`Bridge.kt` exposes `window.WGSAndroid.invoke(command, args)` to `ui/bridge.js` and forwards to
+`StoreBackend.kt` (catalog fetch/cache, installed games under `filesDir/games/`, launch).
+Play opens the game in a full-screen native `WebView` (`GameView.kt`): top-level load, pinch zoom
+off, floating ✕ and the system Back button both return to the store. Games that need browser
+extensions are refused. Build: `npm run android:build` (`scripts/build-android.sh`) runs Gradle
+`assembleRelease`, which also copies `ui/` into the APK's assets. It needs a JDK 17–21, Android SDK
+platform 35 + build-tools 35 and Gradle 8.10; the script defaults to the local toolchain in
+`~/.local/share/wgs-tools` and `~/Android/Sdk` (override `JAVA_HOME`, `ANDROID_HOME`, `GRADLE`).
 
-On a Mac with Xcode the same steps can be run locally:
-
-```bash
-npm run ios:init
-npm run ios:dev
-npm run ios:build
-npm run ios:build:unsigned   # unsigned IPA for sideloading
-```
-
-`ios:init` creates the Tauri Xcode project under `src-tauri/gen/apple`; generated files are not checked in. The configured minimum OS version is iOS 15.
+- APK: `android/app/build/outputs/apk/release/app-release.apk` (2 MB, minSdk 28 = Android 9)
+- signed with `android-signing/webgames-store.jks` (alias `webgames`, password `webgames-store`), a
+  self-signed sideload key kept with the project so successive builds install over each other.
 
 ## Catalog format
 
@@ -159,11 +180,11 @@ The store merges every catalog link configured in Settings (default: this reposi
 
 ## How it works
 
-**Startup:** the cached catalog renders instantly (`load_cached_catalog`), then a background refresh fetches the JSON, caches it, syncs installed games' metadata, and returns — the store updates in place. Link previews for entries whose 7-day cache has expired refresh in a background pass (announced via a `catalog-enriched` event). Linux and Windows also check Chromium and extension updates; iOS/iPadOS skip that check. Opening a game whose preview/icon/description is still missing fetches just that page on demand.
+**Startup:** the cached catalog renders instantly (`load_cached_catalog`), then a background refresh fetches the JSON, caches it, syncs installed games' metadata, and returns — the store updates in place. Link previews for entries whose 7-day cache has expired refresh in a background pass (announced via a `catalog-enriched` event). Only the desktop shells check Chromium and extension updates; the mobile shells skip that check. Opening a game whose preview/icon/description is still missing fetches just that page on demand.
 
-**Install:** on Linux and Windows the Chromium runtime is resolved (latest stable, or the cached copy), extensions the game needs are downloaded and verified, the runtime is hard-linked into the game folder, the icon is downloaded, shortcuts are created, and the game is recorded in its folder's `game.json`. On iOS/iPadOS, installation stores only the game metadata and icon; no Chromium runtime or extensions are downloaded.
+**Install:** on Linux and Windows the Chromium runtime is resolved (latest stable, or the cached copy), extensions the game needs are downloaded and verified, the runtime is hard-linked into the game folder, the icon is downloaded, shortcuts are created, and the game is recorded in its folder's `game.json`. On Android and iOS/iPadOS, installation stores only the catalog entry in `games/<Game>/game.json`; no Chromium runtime or extensions are downloaded, and games that need `extensions` are refused.
 
-**Launch:** Linux and Windows Play/shortcuts run `webgames-store --launch <game-id>`, which starts a separate Chromium process with the game's extensions and profile. On iOS/iPadOS, Play loads the game URL in an in-app WebKit iframe, with a Back to store control; frame-blocking sites may not work there.
+**Launch:** Linux and Windows Play/shortcuts run `webgames-store --launch <game-id>`, which starts a separate Chromium process with the game's extensions and profile. On Android and iOS/iPadOS, Play opens the game URL in a native full-screen WebView (`GameView.kt` on Android, a SwiftUI `fullScreenCover` on iOS) layered over the store, with a floating ✕ and zoom disabled; because it is a top-level load, frame-blocking sites work.
 
 **Data folder layout** (under the per-OS data dir above):
 
@@ -179,28 +200,33 @@ The store merges every catalog link configured in Settings (default: this reposi
 
 ## Development
 
-Prerequisites: Rust (stable) and Node.js. On Linux you also need `webkit2gtk-4.1`, `gtk3`, and the usual Tauri build dependencies; on Windows, WebView2 (preinstalled on Windows 10/11).
+Everything except the iOS shell builds locally on the laptop (and is published from there); GitHub
+only builds the iOS app.
 
 ```bash
-npm install                              # install Tauri CLI
+npm install                              # Tauri CLI for the desktop shell
+
+# Desktop (Rust) — Windows + Linux
 npm run dev                              # run the app in development
 npm run build:appimage                   # Linux AppImage
-npm run build:windows                    # Windows NSIS installer (on Windows)
-npm run build:windows-cross              # Windows NSIS installer from Linux
-npm run icon                             # regenerate platform icons from assets/icon.svg
+npm run build:windows-cross              # Windows NSIS installer from Linux (or build:windows on Windows)
+cargo test --manifest-path desktop/Cargo.toml
+cargo check --manifest-path desktop/Cargo.toml --target x86_64-pc-windows-gnu
 
-cargo test --manifest-path src-tauri/Cargo.toml
-node --check ui/main.js
-cargo check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-gnu
+# Android (Kotlin)
+npm run android:build                    # -> android/app/build/outputs/apk/release/app-release.apk
+
+# Shared UI
+node --check ui/main.js && node --check ui/bridge.js
 ```
 
-The frontend is static (`ui/` — `index.html`, `main.js`, `styles.css`), so there is no frontend bundler to run. The Rust profiles are tuned for fast builds while keeping release speed: `dev` uses `opt-level = 0` with line-tables-only debug info and incremental compilation; `release` uses `opt-level = 3`, `lto = false`, `codegen-units = 16`, stripped.
-
-To test the launcher without opening a window, run the built AppImage with `--launch __missing__` to register the `webgames-store` command, desktop entry, and icons. Launch an installed game with `webgames-store --launch <game-id>`.
+The frontend is static (`ui/` — `index.html`, `bridge.js`, `main.js`, `styles.css`), so there is no
+frontend bundler. `bridge.js` picks the shell: Tauri's `window.__TAURI__`, iOS's
+`webkit.messageHandlers.wgs`, Android's `window.WGSAndroid`, or a read-only stub in a plain browser.
+The desktop Rust profiles are tuned for fast builds while keeping release speed: `dev` uses
+`opt-level = 0`, `release` uses `opt-level = 3`, `lto = false`, `codegen-units = 16`, stripped.
 
 ### Cross-compiling Windows from Linux
-
-The Windows executable and NSIS installer can be built from Linux with the MinGW GNU toolchain plus `makensis`:
 
 ```bash
 rustup target add x86_64-pc-windows-gnu
@@ -210,25 +236,49 @@ rustup target add x86_64-pc-windows-gnu
 npm run build:windows-cross
 ```
 
-Outputs: `src-tauri/target/x86_64-pc-windows-gnu/release/webgames-store.exe` and the NSIS installer in `src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/`.
+Outputs: `desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/`.
 
 ### Releasing
 
-Bump the version and tag the release — the workflow builds both installers and publishes (or updates) the GitHub release for that tag, which is what the in-app updater sees:
+Desktop and Android artifacts are compiled **locally on the laptop before anything is pushed**.
+GitHub only compiles the iOS app and then adds its IPA to the same release, so the release goes
+public right away and nobody waits for iOS.
 
-```bash
-npm run version:bump                     # updates package.json, tauri.conf.json, Cargo.toml, Cargo.lock
-git tag v<version> && git push origin v<version>
-```
+1. **Bump first** — `npm run version:bump` updates `package.json`, `desktop/tauri.conf.json`,
+   `desktop/Cargo.toml` + `Cargo.lock`, `android/app/build.gradle.kts` (`versionName`/`versionCode`)
+   and `ios/project.yml` (marketing version / build number) together.
+2. Commit, push `main`, then tag and push the tag: `git tag v<version> && git push origin v<version>`.
+   The tag starts the GitHub **iOS build** workflow (`.github/workflows/build.yml`): XcodeGen →
+   `xcodebuild archive` with `CODE_SIGNING_ALLOWED=NO` → unsigned `WebGames.Store.ipa`.
+3. `npm run release:local` (`scripts/release-local.sh`) — builds the local shells and publishes them
+   to the GitHub release for that tag immediately:
+   - `npm run build:appimage` → `desktop/target/release/bundle/appimage/WebGames Store_<v>_amd64.AppImage`
+   - `npm run build:windows-cross` → `desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/WebGames Store_<v>_x64-setup.exe`
+     (needs `mingw-w64-gcc` and `makensis`; the installer uses the native 64-bit NSIS target,
+     `bundle.windows.nsis.installerTarget = "amd64-unicode"`, so the x86 stubs are not required)
+   - `npm run android:build` → `android/app/build/outputs/apk/release/app-release.apk`
+   - creates the release if needed (`gh release create`) and uploads all three with `--clobber`
+
+The iOS job uploads `WebGames.Store.ipa` to the same release when its build finishes (if the
+release does not exist yet it creates it, then the local upload adds the other files) — the release
+is public in the meantime. The desktop in-app updater sees the new version from the release's
+`WebGames Store*` assets.
 
 ### Project layout
 
-- `ui/` — static frontend
-- `src-tauri/src/` — Rust backend: catalog fetching/caching and link-preview enrichment (`catalog.rs`, `linkmeta.rs`), installs (`games.rs`, `runtime.rs`), launching (`launcher.rs`, `process.rs`), extensions (`extension_fetch.rs`, `game_extension.rs`, `adblock.rs`, `xframe.rs`, and the small built-in helper extensions), Discord presence (`discord.rs`), shortcuts and CLI registration (`shortcuts.rs`, `integration.rs`), the Tauri commands (`commands.rs`), and the self-updater (`updater.rs`)
-- `extensions/` — repository-hosted extension archives (`versions.json` update manifest, `per-game/` archives)
+- `ui/` — the shared frontend: `index.html`, `styles.css`, `main.js`, and `bridge.js` (per-shell backend bridge)
+- `desktop/` — the Rust Tauri app for Windows and Linux
+  - `src/` — catalog (`catalog.rs`, `linkmeta.rs`), installs (`games.rs`, `runtime.rs`), launching
+    (`launcher.rs`, `process.rs`), extensions (`extension_fetch.rs`, `game_extension.rs`,
+    `adblock.rs`, `xframe.rs`), Discord presence, shortcuts/CLI, Tauri commands (`commands.rs`), updater
+- `android/` — the Kotlin Android app (Gradle; `MainActivity.kt`, `Bridge.kt`, `StoreBackend.kt`, `GameView.kt`)
+- `ios/` — the Swift/SwiftUI iOS app (`project.yml` + `Sources/`)
+- `android-signing/webgames-store.jks` — Android sideload signing key
+- `extensions/` — desktop extension archives (`versions.json` update manifest, `per-game/` archives)
 - `catalog.json` — the public game catalog served from `main`
 - `assets/icon.svg` — app icon source
-- `.github/workflows/build.yml` — installer builds and GitHub releases
+- `.github/workflows/build.yml` — iOS unsigned IPA build (macOS runner) + attaching it to the release
+- `scripts/release-local.sh` — local desktop/Android build + release upload (`npm run release:local`)
 
 ## License
 

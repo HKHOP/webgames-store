@@ -1,5 +1,4 @@
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+const { invoke, listen } = window.WGS;
 
 const icons = {
   install: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 19h16"/></svg>`,
@@ -139,6 +138,19 @@ function hostnameOf(url) {
   } catch (_) {
     return url;
   }
+}
+
+// iOS/iPadOS opens games in a native full-screen WKWebView; Android runs the
+// game in an in-app WebView frame overlay. Both use the system webview
+// instead of the bundled Chromium runtime.
+function isMobilePlatform() {
+  return state.platform === 'ios' || state.platform === 'android';
+}
+
+function mobileOpenModeLabel() {
+  if (state.platform === 'ios') return 'WKWebView full-screen view';
+  if (state.platform === 'android') return 'Android WebView in-app view';
+  return null;
 }
 
 function findGame(id) {
@@ -1293,7 +1305,7 @@ function renderDetail() {
   const prog = state.installProgress[game.id] || null;
   const showProgress = busyInstall || Boolean(prog);
   const needsExtensions =
-    state.platform === 'ios' && Array.isArray(game.extensions) && game.extensions.length > 0;
+    isMobilePlatform() && Array.isArray(game.extensions) && game.extensions.length > 0;
 
   let actions = '';
   if (installed) {
@@ -1333,22 +1345,22 @@ function renderDetail() {
       'Last played',
       installed.last_launched_at ? formatDate(installed.last_launched_at) : 'Never',
     ]);
-    if (state.platform !== 'ios') detailRows.push(['Chromium', installed.runtime_version || '—']);
+    if (!isMobilePlatform()) detailRows.push(['Chromium', installed.runtime_version || '—']);
     if (installed.folder) detailRows.push(['Folder', installed.folder]);
-  } else if (state.platform !== 'ios' && state.runtimeStatus?.latest_version) {
+  } else if (!isMobilePlatform() && state.runtimeStatus?.latest_version) {
     detailRows.push(['Chromium', state.runtimeStatus.latest_version]);
   }
-  if (state.platform !== 'ios') detailRows.push(['Ad blocking', game.block_ads ? 'On' : 'Off']);
-  detailRows.push(['Open mode', state.platform === 'ios' ? 'WebKit in-app view' : (game.embed ? 'Embedded page' : 'Direct page')]);
-  if (state.platform !== 'ios' && game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
-  if (state.platform !== 'ios' && game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
-  if (state.platform !== 'ios' && Array.isArray(game.extensions) && game.extensions.length) {
+  if (!isMobilePlatform()) detailRows.push(['Ad blocking', game.block_ads ? 'On' : 'Off']);
+  detailRows.push(['Open mode', mobileOpenModeLabel() || (game.embed ? 'Embedded page' : 'Direct page')]);
+  if (!isMobilePlatform() && game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
+  if (!isMobilePlatform() && game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
+  if (!isMobilePlatform() && Array.isArray(game.extensions) && game.extensions.length) {
     detailRows.push([
       'Extensions',
       game.extensions.map((ext) => ext.name || ext.id).join(', '),
     ]);
   }
-  if (needsExtensions) detailRows.push(['Extensions', 'Required — not available on iOS']);
+  if (needsExtensions) detailRows.push(['Extensions', 'Required — not supported on mobile']);
   const detailRowsHtml = detailRows
     .filter(([, value]) => hasText(String(value ?? '')))
     .map(
@@ -1554,7 +1566,7 @@ function renderSettings() {
         </div>
       </div>
 
-      ${state.platform !== 'ios' && state.appSettings.hybridGraphics ? `<div class="panel">
+      ${!isMobilePlatform() && state.appSettings.hybridGraphics ? `<div class="panel">
         <h3>Graphics</h3>
         <label class="setting-toggle">
           <input id="dedicated-graphics-toggle" type="checkbox" ${state.appSettings.dedicatedGraphics ? 'checked' : ''} />
@@ -1895,7 +1907,7 @@ async function fetchAppSettings() {
 }
 
 async function refreshRuntimeStatus() {
-  if (state.platform === 'ios') return;
+  if (isMobilePlatform()) return;
   try {
     state.runtimeStatus = await invoke('get_runtime_status');
   } catch (error) {
@@ -1961,10 +1973,11 @@ async function installGame(id) {
   const gameForTask = findGame(id) || findInstalled(id);
   // iOS/iPadOS uses WebKit and has no extension support, so a game that needs
   // browser extensions cannot be installed there.
-  if (state.platform === 'ios' && Array.isArray(gameForTask?.extensions) && gameForTask.extensions.length) {
+  if (isMobilePlatform() && Array.isArray(gameForTask?.extensions) && gameForTask.extensions.length) {
+    const platformName = state.platform === 'ios' ? 'iOS/iPadOS' : 'Android';
     await showInfo(
-      'Not available on iOS',
-      `${gameForTask.name} needs browser extensions, which iOS/iPadOS does not support, so it cannot be installed on this device.`
+      `Not available on ${state.platform === 'ios' ? 'iOS' : 'Android'}`,
+      `${gameForTask.name} needs browser extensions, which ${platformName} does not support, so it cannot be installed on this device.`
     );
     return;
   }
@@ -2045,6 +2058,11 @@ async function launchGame(id) {
     if (state.platform === 'ios') {
       // The game opens in its own full-screen WKWebView over the store, so
       // sites that block framing still work and there is no store chrome.
+      if (gameUrl) await invoke('open_game_view', { url: gameUrl });
+      return;
+    }
+    if (state.platform === 'android') {
+      // Same idea as iOS: a native full-screen WebView over the store.
       if (gameUrl) await invoke('open_game_view', { url: gameUrl });
       return;
     }
@@ -2415,7 +2433,8 @@ async function init() {
   state.downloadHistory = loadDownloadHistory();
   try {
     state.platform = await invoke('get_platform');
-    document.body.classList.toggle('ios-platform', state.platform === 'ios');
+    document.body.classList.toggle('mobile-platform', isMobilePlatform());
+    document.body.classList.toggle('android-platform', state.platform === 'android');
   } catch (error) {
     console.error(error);
   }
@@ -2442,10 +2461,10 @@ async function init() {
   // Show the cached catalog instantly, then refresh it in the background.
   // loadCachedCatalog also fetches the installed list after its backend
   // sync (see there) — fetching it here in parallel would race that sync.
-  await Promise.all([fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), ...(state.platform === 'ios' ? [] : [refreshRunningGames()])]);
+  await Promise.all([fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), ...(isMobilePlatform() ? [] : [refreshRunningGames()])]);
   render();
   fetchCatalog(false, true);
-  if (state.platform !== 'ios') {
+  if (!isMobilePlatform()) {
     checkForUpdate(true);
     runRuntimeUpdate(true);
     setInterval(refreshRunningGames, 1000);

@@ -1,134 +1,51 @@
-name: Build installers
+name: iOS build
+
+# Everything else (Linux AppImage, Windows installer, Android APK) is built
+# locally on the maintainer's laptop and attached to the release with
+# `npm run release:local`. GitHub only compiles the iOS/iPadOS app (it needs
+# macOS + Xcode), then adds the unsigned IPA to the same release when done.
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 jobs:
-  linux-appimage:
-    name: Linux AppImage
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - run: npm ci
-      - run: npm run build:appimage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webgames-store-linux-appimage
-          path: src-tauri/target/release/bundle/appimage/*.AppImage
-          if-no-files-found: error
-
-  windows-nsis:
-    name: Windows NSIS installer
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - run: npm ci
-      - run: npm run build:windows
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webgames-store-windows-installer
-          path: src-tauri/target/release/bundle/nsis/*.exe
-          if-no-files-found: error
-
-  ios-unsigned:
+  ios-ipa:
     name: iOS unsigned IPA
     runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - run: npm ci
-
-      - name: Initialize iOS Xcode project
-        run: npx tauri ios init --ci
-
-      - name: Generate iOS app icons
-        run: npx tauri icon src-tauri/icons/icon.png
-
-      - name: Build unsigned IPA (sideload with SideStore/AltStore)
-        run: npx tauri ios build --no-sign --ci
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webgames-store-ios-unsigned-ipa
-          path: src-tauri/gen/apple/build/arm64/*.ipa
-          if-no-files-found: error
-
-  release:
-    name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-appimage, windows-nsis, ios-unsigned]
-    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
+      - uses: actions/checkout@v4
 
-      - name: Create or update release
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          cd ios
+          xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          cd ios
+          xcodebuild -project WebGamesStore.xcodeproj -scheme WebGamesStore \
+            -configuration Release -sdk iphoneos -derivedDataPath build/DerivedData \
+            -archivePath build/WebGamesStore.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          mkdir -p build/Payload
+          cp -R build/WebGamesStore.xcarchive/Products/Applications/WebGamesStore.app build/Payload/
+          cd build && zip -qry WebGames.Store.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webgames-store-ios-ipa
+          path: ios/build/WebGames.Store.ipa
+          if-no-files-found: error
+
+      - name: Attach IPA to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -136,4 +53,4 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --title "WebGames Store $TAG" --generate-notes
-          gh release upload "$TAG" dist/* --clobber
+          gh release upload "$TAG" ios/build/WebGames.Store.ipa --clobber

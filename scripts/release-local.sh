@@ -1,0 +1,40 @@
+#!/bin/sh
+# Build the desktop and Android apps locally and attach them to the GitHub
+# release for the current package.json version.
+#
+# Flow (see README): bump the version, commit, push main and the v<version>
+# tag (that starts the GitHub iOS job), then run `npm run release:local`.
+# This creates/updates the release with the locally built AppImage, Windows
+# installer and Android APK right away; the iOS job adds the IPA to the same
+# release when its build finishes, so nobody has to wait for iOS.
+set -e
+cd "$(dirname "$0")/.."
+
+VERSION=$(node -p "require('./package.json').version")
+TAG="v$VERSION"
+
+if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  echo "tag $TAG does not exist yet: create and push it first (git tag $TAG && git push origin $TAG)" >&2
+  exit 1
+fi
+
+echo "== Linux AppImage =="
+npm run build:appimage
+
+echo "== Windows NSIS installer (cross-compiled) =="
+npm run build:windows-cross
+
+echo "== Android APK =="
+sh scripts/build-android.sh
+
+APPIMAGE=$(ls desktop/target/release/bundle/appimage/*_amd64.AppImage | head -1)
+NSIS=$(ls desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe | head -1)
+APK=android/app/build/outputs/apk/release/app-release.apk
+
+echo "== publishing $TAG =="
+gh release view "$TAG" >/dev/null 2>&1 \
+  || gh release create "$TAG" --title "WebGames Store $TAG" --generate-notes
+gh release upload "$TAG" "$APPIMAGE" "$NSIS" "$APK" --clobber
+echo "Uploaded:"
+printf '  %s\n' "$APPIMAGE" "$NSIS" "$APK"
+echo "The iOS IPA is added to $TAG by the GitHub 'iOS build' workflow when it finishes."
