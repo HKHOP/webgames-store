@@ -28,6 +28,7 @@ const state = {
   prevView: 'store',
   detailReturnScroll: 0,
   selectedId: null,
+  metadataRequested: new Set(),
   search: '',
   installing: {},
   installProgress: {},
@@ -290,7 +291,10 @@ function taskIdForProgress(p) {
   if (p.kind === 'install' && p.game_id) return `install:${p.game_id}`;
   if (p.kind === 'runtime') return `runtime:${p.version || 'latest'}`;
   if (p.kind === 'update') return `update:${p.version || 'store'}`;
-  if (p.kind === 'extension') return `extension:${p.version || 'extension'}`;
+  // version is the extension slug/id; include the game so per-game
+  // extensions with the same id on different games (or several extensions
+  // on one game) track as separate downloads.
+  if (p.kind === 'extension') return `extension:${p.game_id || ''}:${p.version || 'extension'}`;
   return `${p.kind || 'task'}:${p.game_id || p.version || 'current'}`;
 }
 
@@ -346,11 +350,20 @@ function ensureDownloadTask(p, taskId) {
       'ublock-origin-lite': 'uBlock Origin Lite',
       'ignore-x-frame-options': 'Ignore X-Frame-Options',
     };
+    // Per-game extensions have no fixed title map; the backend's first
+    // message ("Downloading <name>") carries the display name.
+    const derivedTitle = (p.message || '')
+      .replace(/^Downloading /, '')
+      .replace(/^Extracting /, '')
+      .replace(/…$/, '')
+      .replace(/ ready$/, '')
+      .trim();
     return beginDownloadTask({
       id: taskId,
       kind: 'extension',
+      gameId: p.game_id || null,
       version: p.version || null,
-      title: titles[p.version] || 'Extension',
+      title: titles[p.version] || derivedTitle || 'Extension',
       subtitle: 'Extension download',
       stage: p.stage || 'starting',
       message: p.message || '',
@@ -1202,6 +1215,7 @@ function renderDetail() {
     </div>`;
     return;
   }
+  maybeRefreshGameMetadata(game);
   const installed = findInstalled(game.id);
   const busyInstall = Boolean(state.installing[game.id]);
   const busyUninstall = state.uninstalling === game.id;
@@ -1349,7 +1363,11 @@ function renderSettings() {
     if (st.latest_version) statusTags += `<span class="tag accent">Latest stable: ${esc(st.latest_version)}</span>`;
     if (st.offline) statusTags += '<span class="tag warning">Offline</span>';
     else if (st.update_available) statusTags += '<span class="tag warning">Update available</span>';
-    else if (st.latest_version) statusTags += '<span class="tag success">Up to date</span>';
+    else if (st.latest_version && !st.extension_update_available) statusTags += '<span class="tag success">Up to date</span>';
+    if (!st.offline && st.extension_update_available) {
+      const names = (st.extension_updates || []).map((u) => u.title).filter(Boolean).join(', ');
+      statusTags += `<span class="tag warning">Extension update available${names ? `: ${esc(names)}` : ''}</span>`;
+    }
   }
   const runtimeError =
     st && st.offline && st.error
@@ -1459,6 +1477,12 @@ function renderSettings() {
           <div class="stat-box"><div class="stat-label">Cached runtimes</div><div class="stat-value">${cached.length}</div></div>
           <div class="stat-box"><div class="stat-label">Runtime cache</div><div class="stat-value">${formatBytes(totalCache)}</div></div>
         </div>
+        <div class="row">
+          <button id="clear-cache-btn" class="btn ghost small" type="button">
+            ${icons.clean}<span>Clear cache</span>
+          </button>
+          <span class="muted">Catalog, link previews, extension archives &amp; update downloads. Installed games are not touched.</span>
+        </div>
       </div>
 
       ${state.appSettings.hybridGraphics ? `<div class="panel">
@@ -1553,6 +1577,8 @@ function renderSettings() {
   if (checkBtn) checkBtn.addEventListener('click', () => runRuntimeUpdate(false));
   const cleanBtn = document.getElementById('clean-runtime-btn');
   if (cleanBtn) cleanBtn.addEventListener('click', cleanRuntimeCache);
+  const clearCacheBtn = document.getElementById('clear-cache-btn');
+  if (clearCacheBtn) clearCacheBtn.addEventListener('click', clearCaches);
   const checkUpdateBtn = document.getElementById('check-update-btn');
   if (checkUpdateBtn) checkUpdateBtn.addEventListener('click', () => checkForUpdate(false));
   const installUpdateBtn = document.getElementById('install-update-btn');
@@ -1681,6 +1707,33 @@ async function fetchCatalog(manual = false, background = false) {
     else if (background) renderAfterBackgroundRefresh();
     else renderBanner();
   }
+  // The startup runtime/extension check runs against the cached catalog;
+  // once the background refresh lands, re-check so per-game extension
+  // pins changed in catalog.json are picked up without a relaunch.
+  if (background) void runRuntimeUpdate(true);
+}
+
+/// Link metadata (preview/icon/description) is fetched on demand, not during
+/// catalog load: when a detail page opens a game whose entry is missing any
+/// of it, fetch just that game's page once per session and patch the entry.
+function maybeRefreshGameMetadata(game) {
+  if (!game?.id || state.metadataRequested.has(game.id)) return;
+  const missing =
+    !hasText(game.preview) || !hasText(game.app_icon) || !hasText(game.description);
+  if (!missing) return;
+  state.metadataRequested.add(game.id);
+  invoke('refresh_game_metadata', { gameId: game.id })
+    .then((updated) => {
+      if (!updated?.id) return;
+      const patch = (list) => {
+        const index = list.findIndex((g) => g.id === updated.id);
+        if (index >= 0) list[index] = { ...list[index], ...updated };
+      };
+      patch(state.catalog);
+      patch(state.installed);
+      if (state.view === 'detail' && state.selectedId === updated.id) renderDetail();
+    })
+    .catch(() => {});
 }
 
 /// Show the cached catalog immediately; the network refresh happens later.
@@ -1754,7 +1807,12 @@ async function runRuntimeUpdate(auto = false) {
     if (!auto) toast(forcedLockMessage(), 'error', 6000);
     return;
   }
-  if (state.runtimeBusy) return;
+  if (state.runtimeBusy) {
+    // A background re-check (after the catalog refresh) must not be lost
+    // just because the startup check is still running.
+    if (auto) setTimeout(() => runRuntimeUpdate(true), 3000);
+    return;
+  }
   state.runtimeBusy = true;
   if (state.view === 'settings') renderSettings();
   try {
@@ -1772,6 +1830,8 @@ async function runRuntimeUpdate(auto = false) {
         toast('Could not check for runtime updates (offline?)', 'error');
       } else if (status.update_available) {
         toast('A runtime update is still available. Try again.', 'info');
+      } else if (status.extension_update_available) {
+        toast('An extension update is still available. Try again.', 'info');
       } else {
         toast('Chromium runtime is up to date', 'success');
       }
@@ -1937,6 +1997,27 @@ async function removeRuntimeVersion(version) {
   }
   await refreshRuntimeStatus();
   render();
+}
+
+async function clearCaches(event) {
+  const btn = event?.currentTarget;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await invoke('clear_caches');
+    const freed = Number(res?.bytes_freed) || 0;
+    toast(
+      freed > 0 ? `Cleared ${formatBytes(freed)} of caches` : 'Caches are already clear',
+      freed > 0 ? 'success' : 'info'
+    );
+    // Games keep their folders/icons/runtimes; only the catalog and link
+    // previews need re-fetching, which happens in the background now.
+    state.metadataRequested.clear();
+    void fetchCatalog(false, true);
+  } catch (error) {
+    toast(prettyError(error), 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function cleanRuntimeCache() {
@@ -2216,6 +2297,16 @@ async function init() {
     });
   } catch (error) {
     console.error('Failed to listen for progress events', error);
+  }
+  try {
+    // Background link-metadata enrichment finished; the refreshed entries
+    // are in the catalog cache now, so swap them in without a reload.
+    await listen('catalog-enriched', async () => {
+      await loadCachedCatalog();
+      renderAfterBackgroundRefresh();
+    });
+  } catch (error) {
+    console.error('Failed to listen for catalog events', error);
   }
   render();
   await fetchCatalogSources();

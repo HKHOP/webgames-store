@@ -6,10 +6,12 @@ use crate::shortcuts;
 use crate::updater;
 use crate::util::{self, ProgressEvent};
 use crate::AppState;
+use futures_util::stream::{self, StreamExt};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
-use tauri::{AppHandle, State};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, State};
 
 #[derive(Serialize, Clone)]
 pub struct RuntimeCacheView {
@@ -19,11 +21,28 @@ pub struct RuntimeCacheView {
     pub executable: String,
 }
 
+/// One extension whose downloaded copy differs from the latest build:
+/// a shared store extension (uBlock Origin Lite, Ignore X-Frame-Options —
+/// resolved through the hosted `versions.json`) or a per-game extension
+/// declared in the catalog. `game_id`/`game_name` are only set for per-game
+/// extensions.
+#[derive(Serialize, Clone)]
+pub struct ExtensionUpdateView {
+    pub slug: String,
+    pub title: String,
+    pub game_id: Option<String>,
+    pub game_name: Option<String>,
+    pub installed_version: Option<String>,
+    pub latest_version: Option<String>,
+}
+
 #[derive(Serialize, Clone)]
 pub struct RuntimeStatus {
     pub latest_version: Option<String>,
     pub cached_versions: Vec<RuntimeCacheView>,
     pub update_available: bool,
+    pub extension_update_available: bool,
+    pub extension_updates: Vec<ExtensionUpdateView>,
     pub offline: bool,
     pub error: Option<String>,
     pub data_dir: String,
@@ -74,9 +93,7 @@ async fn prefetch_extensions(
                         stage: "warning".to_string(),
                         downloaded: 0,
                         total: None,
-                        message: Some(format!(
-                            "uBlock Origin Lite could not be downloaded: {err}"
-                        )),
+                        message: Some(format!("uBlock Origin Lite could not be downloaded: {err}")),
                     },
                 );
             }
@@ -115,10 +132,17 @@ async fn prefetch_game_extensions(
     dir: &std::path::Path,
     game_id: &str,
 ) {
+    // Drop copies of extensions the catalog no longer lists for this game.
+    crate::game_extension::prune_removed(dir, &entry.extensions);
     for extension in &entry.extensions {
-        if let Err(err) =
-            crate::game_extension::ensure_downloaded(Some(app), client, dir, extension, Some(game_id))
-                .await
+        if let Err(err) = crate::game_extension::ensure_downloaded(
+            Some(app),
+            client,
+            dir,
+            extension,
+            Some(game_id),
+        )
+        .await
         {
             runtime::emit_progress(
                 app,
@@ -186,10 +210,65 @@ async fn build_status(
             }
         }
     }
+    // Extension update detection (no downloads): shared store extensions
+    // that an installed game needs, resolved through versions.json, plus
+    // every installed game's own catalog extensions.
+    let mut extension_updates = Vec::new();
+    if installed.iter().any(|g| g.entry.block_ads) {
+        if let Some((installed_version, spec)) = crate::adblock::pending_update(client).await {
+            extension_updates.push(ExtensionUpdateView {
+                slug: spec.slug.to_string(),
+                title: spec.title.to_string(),
+                game_id: None,
+                game_name: None,
+                installed_version,
+                latest_version: Some(spec.version),
+            });
+        }
+    }
+    if installed
+        .iter()
+        .any(|g| g.entry.embed && g.entry.embed_ignore_x_frame)
+    {
+        if let Some((installed_version, spec)) = crate::xframe::pending_update(client).await {
+            extension_updates.push(ExtensionUpdateView {
+                slug: spec.slug.to_string(),
+                title: spec.title.to_string(),
+                game_id: None,
+                game_name: None,
+                installed_version,
+                latest_version: Some(spec.version),
+            });
+        }
+    }
+    for game in &installed {
+        if game.entry.extensions.is_empty() {
+            continue;
+        }
+        let Ok(dir) = games::game_dir(game) else {
+            continue;
+        };
+        for extension in &game.entry.extensions {
+            if crate::game_extension::update_available(&dir, extension) {
+                let latest = extension.version.trim();
+                extension_updates.push(ExtensionUpdateView {
+                    slug: extension.id.clone(),
+                    title: extension.title().to_string(),
+                    game_id: Some(game.entry.id.clone()),
+                    game_name: Some(game.entry.name.clone()),
+                    installed_version: crate::game_extension::installed_version(&dir, extension),
+                    latest_version: (!latest.is_empty()).then(|| latest.to_string()),
+                });
+            }
+        }
+    }
+    let extension_update_available = !extension_updates.is_empty();
     RuntimeStatus {
         latest_version,
         cached_versions,
         update_available,
+        extension_update_available,
+        extension_updates,
         offline,
         error,
         data_dir: util::app_data_dir()
@@ -199,9 +278,62 @@ async fn build_status(
     }
 }
 
+/// Guards against overlapping background link-metadata enrichment passes.
+static CATALOG_ENRICHING: AtomicBool = AtomicBool::new(false);
+
+/// Fetch fresh link metadata (page previews/icons) for games whose cache
+/// entry is missing or stale — off the catalog-load critical path. The
+/// catalog JSON itself is returned and cached first; when enrichment
+/// finishes the frontend re-reads the cache via `catalog-enriched`.
+/// Metadata has its own 7-day TTL, so a manual catalog refresh never
+/// forces a full re-fetch of every game page here.
+fn spawn_catalog_enrichment(app: AppHandle, games: Vec<GameEntry>, fetched_at: u64) {
+    if games.is_empty() || !catalog::metadata_stale(&games) {
+        return;
+    }
+    if CATALOG_ENRICHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let client = util::http_client();
+        let enriched = catalog::enrich_games(&client, games, false).await;
+        // Persist onto whatever catalog is cached now: a newer catalog load
+        // may have landed while this pass was fetching, and its (fresher)
+        // JSON must win — only the refreshed link metadata carries over.
+        match catalog::cached_response(false) {
+            Ok(mut current) => {
+                catalog::apply_cached_metadata(&mut current.games);
+                let merged = Catalog {
+                    schema_version: 1,
+                    games: current.games,
+                };
+                let _ = catalog::save_cache(&merged, current.fetched_at).await;
+                let _ = games::sync_installed_with_catalog(&merged.games);
+            }
+            Err(_) => {
+                let merged = Catalog {
+                    schema_version: 1,
+                    games: enriched,
+                };
+                let _ = catalog::save_cache(&merged, fetched_at).await;
+                let _ = games::sync_installed_with_catalog(&merged.games);
+            }
+        }
+        CATALOG_ENRICHING.store(false, Ordering::SeqCst);
+        let _ = app.emit("catalog-enriched", ());
+    });
+}
+
 #[tauri::command]
-pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String> {
-    let force = force.unwrap_or(false);
+pub async fn load_catalog(
+    app: AppHandle,
+    force: Option<bool>,
+) -> Result<CatalogResponse, String> {
+    // `force` used to bypass the link-metadata TTL and re-fetch every game
+    // page before returning — that is what made a refresh take ages.
+    // Enrichment is now background/on-demand (see spawn_catalog_enrichment);
+    // a refresh means: fetch the JSON, cache it, return it.
+    let _ = force;
     let client = util::http_client();
     let sources = catalog::catalog_urls();
     if sources.is_empty() {
@@ -213,12 +345,29 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
         });
     }
 
+    // Fetch sources concurrently; merge in source order so earlier sources
+    // still win duplicate game ids.
+    let indexed: Vec<(usize, String)> = sources.iter().cloned().enumerate().collect();
+    let mut results: Vec<(usize, String, Result<Catalog, String>)> =
+        stream::iter(indexed)
+            .map(|(index, url)| {
+                let client = client.clone();
+                async move {
+                    let result = catalog::fetch_remote(&client, &url).await;
+                    (index, url, result)
+                }
+            })
+            .buffer_unordered(4)
+            .collect()
+            .await;
+    results.sort_by_key(|(index, _, _)| *index);
+
     let mut games = Vec::new();
     let mut seen = HashSet::new();
     let mut any_ok = false;
     let mut last_error = String::new();
-    for url in &sources {
-        match catalog::fetch_remote(&client, url).await {
+    for (_index, url, result) in results {
+        match result {
             Ok(remote) => {
                 any_ok = true;
                 for game in remote.games {
@@ -235,6 +384,11 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
         return match catalog::cached_response(true) {
             Ok(response) => {
                 let _ = games::sync_installed_with_catalog(&response.games);
+                spawn_catalog_enrichment(
+                    app,
+                    response.games.clone(),
+                    response.fetched_at,
+                );
                 Ok(response)
             }
             Err(_) => Err(format!("Could not load the catalog: {last_error}")),
@@ -242,19 +396,37 @@ pub async fn load_catalog(force: Option<bool>) -> Result<CatalogResponse, String
     }
 
     let fetched_at = util::now_unix();
-    let games = catalog::enrich_games(&client, games, force).await;
+    // Cached link metadata only (disk, no network) — fresh page fetches
+    // happen in the background pass spawned below.
+    catalog::apply_cached_metadata(&mut games);
     let merged = Catalog {
         schema_version: 1,
         games,
     };
     let _ = catalog::save_cache(&merged, fetched_at).await;
     let _ = games::sync_installed_with_catalog(&merged.games);
+    spawn_catalog_enrichment(app, merged.games.clone(), fetched_at);
     Ok(CatalogResponse {
         games: merged.games,
         sources,
         offline: false,
         fetched_at,
     })
+}
+
+/// Enrich one game's link metadata on demand (detail page): uses the cache
+/// while fresh, otherwise fetches just that page. The patched entry is
+/// written back to the catalog cache and returned.
+#[tauri::command]
+pub async fn refresh_game_metadata(game_id: String) -> Result<GameEntry, String> {
+    let entry = catalog::find_cached_game(&game_id)?.ok_or_else(|| {
+        format!("Game '{game_id}' was not found in the catalog. Refresh the catalog and try again.")
+    })?;
+    let client = util::http_client();
+    let enriched = catalog::enrich_one(&client, entry).await;
+    catalog::update_cached_game(&enriched).await?;
+    let _ = games::sync_installed_with_catalog(std::slice::from_ref(&enriched));
+    Ok(enriched)
 }
 
 /// Return the catalog from the local cache immediately, without touching the
@@ -405,7 +577,10 @@ pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Resu
     let game = games::find_installed(&game_id)?
         .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
     if launcher::is_installed_game_running(&game)? {
-        return Err(format!("{} is running. Close it before uninstalling it.", game.entry.name));
+        return Err(format!(
+            "{} is running. Close it before uninstalling it.",
+            game.entry.name
+        ));
     }
     shortcuts::remove_shortcuts(&game);
     let dir = games::game_dir(&game)?;
@@ -445,76 +620,85 @@ pub async fn update_runtimes(
 ) -> Result<RuntimeStatus, String> {
     let _guard = state.op_lock.lock().await;
     let client = util::http_client();
-    let latest = match runtime::fetch_latest(&client).await {
-        Ok(source) => source,
-        Err(err) => {
-            return Ok(build_status(&client, Some(Err(err))).await);
-        }
-    };
-    let installed = games::installed_games()?;
-    let mut needs_update = Vec::new();
-    for game in &installed {
-        let dir = games::game_dir(game)?;
-        let exe_missing = !launcher::runtime_exe_in(&dir).is_file();
-        if exe_missing || runtime::is_newer(&latest.version, &game.runtime_version) {
-            needs_update.push(game.clone());
-        }
-    }
-    if !needs_update.is_empty() {
-        if let Err(err) =
-            runtime::ensure_cached(Some(&app), &client, &latest, "runtime", None).await
-        {
-            emit_error_progress(&app, "runtime", None, Some(&latest.version), &err);
-            return Err(err);
-        }
+    let latest_result = runtime::fetch_latest(&client).await;
+    // Chromium update failures are collected here instead of bailing out so
+    // the extension update check below always runs — a stale uBlock or
+    // per-game extension should still refresh when the Chromium source is
+    // unreachable or its download fails.
+    let mut runtime_error: Option<String> = None;
+    if let Ok(latest) = &latest_result {
+        let chromium_run = async {
+            let installed = games::installed_games()?;
+            let mut needs_update = Vec::new();
+            for game in &installed {
+                let dir = games::game_dir(game)?;
+                let exe_missing = !launcher::runtime_exe_in(&dir).is_file();
+                if exe_missing || runtime::is_newer(&latest.version, &game.runtime_version) {
+                    needs_update.push(game.clone());
+                }
+            }
+            if needs_update.is_empty() {
+                return Ok::<(), String>(());
+            }
+            if let Err(err) =
+                runtime::ensure_cached(Some(&app), &client, latest, "runtime", None).await
+            {
+                emit_error_progress(&app, "runtime", None, Some(&latest.version), &err);
+                return Err(err);
+            }
 
-        let cached_dir = runtime::cached_version_dir(&latest.version)?;
-        for game in &needs_update {
-            let game_id = game.entry.id.clone();
+            let cached_dir = runtime::cached_version_dir(&latest.version)?;
+            for game in &needs_update {
+                let game_id = game.entry.id.clone();
+                runtime::emit_progress(
+                    &app,
+                    ProgressEvent {
+                        kind: "runtime".to_string(),
+                        game_id: Some(game_id.clone()),
+                        version: Some(latest.version.clone()),
+                        stage: "linking".to_string(),
+                        downloaded: 0,
+                        total: None,
+                        message: Some(format!("Updating {} runtime", game.entry.name)),
+                    },
+                );
+                let dir = games::game_dir(game)?;
+                runtime::link_runtime(&cached_dir, &dir)?;
+                let mut updated = game.clone();
+                updated.runtime_version = latest.version.clone();
+                games::save_installed(&updated)?;
+                launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
+            }
+
+            let used: HashSet<String> = games::installed_games()?
+                .into_iter()
+                .map(|g| g.runtime_version)
+                .collect();
+            for version in runtime::cached_versions().unwrap_or_default() {
+                if version != latest.version && !used.contains(&version) {
+                    if let Ok(dir) = runtime::cached_version_dir(&version) {
+                        let _ = fs::remove_dir_all(dir);
+                    }
+                }
+            }
+
             runtime::emit_progress(
                 &app,
                 ProgressEvent {
                     kind: "runtime".to_string(),
-                    game_id: Some(game_id.clone()),
+                    game_id: None,
                     version: Some(latest.version.clone()),
-                    stage: "linking".to_string(),
+                    stage: "done".to_string(),
                     downloaded: 0,
                     total: None,
-                    message: Some(format!("Updating {} runtime", game.entry.name)),
+                    message: Some(format!("Chromium updated to {}", latest.version)),
                 },
             );
-            let dir = games::game_dir(game)?;
-            runtime::link_runtime(&cached_dir, &dir)?;
-            let mut updated = game.clone();
-            updated.runtime_version = latest.version.clone();
-            games::save_installed(&updated)?;
-            launcher::apply_gpu_preferences(Some(&launcher::runtime_exe_in(&dir)));
+            Ok::<(), String>(())
+        };
+        if let Err(err) = chromium_run.await {
+            runtime_error = Some(err);
         }
-
-        let used: HashSet<String> = games::installed_games()?
-            .into_iter()
-            .map(|g| g.runtime_version)
-            .collect();
-        for version in runtime::cached_versions().unwrap_or_default() {
-            if version != latest.version && !used.contains(&version) {
-                if let Ok(dir) = runtime::cached_version_dir(&version) {
-                    let _ = fs::remove_dir_all(dir);
-                }
-            }
-        }
-
-        runtime::emit_progress(
-            &app,
-            ProgressEvent {
-                kind: "runtime".to_string(),
-                game_id: None,
-                version: Some(latest.version.clone()),
-                stage: "done".to_string(),
-                downloaded: 0,
-                total: None,
-                message: Some(format!("Chromium updated to {}", latest.version)),
-            },
-        );
     }
 
     // Extension update check: runs even when Chromium is already current
@@ -539,12 +723,17 @@ pub async fn update_runtimes(
         if game.entry.extensions.is_empty() {
             continue;
         }
-        let dir = games::game_dir(game)?;
+        let Ok(dir) = games::game_dir(game) else {
+            continue;
+        };
         let game_id = game.entry.id.clone();
         prefetch_game_extensions(&app, &client, &game.entry, &dir, &game_id).await;
     }
 
-    Ok(build_status(&client, Some(Ok(latest))).await)
+    match runtime_error {
+        Some(err) => Err(err),
+        None => Ok(build_status(&client, Some(latest_result)).await),
+    }
 }
 
 fn validate_version_name(version: &str) -> Result<(), String> {
@@ -624,6 +813,105 @@ pub async fn check_for_update() -> Result<updater::UpdateInfo, String> {
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
     let client = util::http_client();
     updater::install(&app, &client).await
+}
+
+#[derive(Serialize)]
+pub struct ClearCacheResult {
+    pub bytes_freed: u64,
+    pub removed: u32,
+}
+
+/// Clear re-downloadable caches: the catalog cache, the link-preview
+/// (image/icon metadata) cache, downloaded store-extension archives, and
+/// downloaded update installers. Installed games are never touched — their
+/// folders under `games/`, the runtime cache, settings, catalog sources,
+/// and the extracted shared extensions all stay put. (Unused Chromium
+/// runtimes have their own button: `clean_runtime_cache`.)
+fn cache_targets() -> Vec<std::path::PathBuf> {
+    let mut targets = Vec::new();
+    if let Ok(path) = util::catalog_cache_path() {
+        targets.push(path);
+    }
+    if let Ok(path) = crate::linkmeta::cache_path() {
+        targets.push(path);
+    }
+    if let Ok(path) = crate::extension_fetch::archives_dir() {
+        targets.push(path);
+    }
+    if let Ok(path) = updater::updates_dir() {
+        targets.push(path);
+    }
+    targets
+}
+
+#[tauri::command]
+pub async fn clear_caches(state: State<'_, AppState>) -> Result<ClearCacheResult, String> {
+    let _guard = state.op_lock.lock().await;
+    let targets = cache_targets();
+    let mut bytes_freed = 0u64;
+    let mut removed = 0u32;
+    for target in targets {
+        if !target.exists() {
+            continue;
+        }
+        bytes_freed += if target.is_dir() {
+            util::dir_size(&target)
+        } else {
+            std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0)
+        };
+        let ok = if target.is_dir() {
+            fs::remove_dir_all(&target).is_ok()
+        } else {
+            fs::remove_file(&target).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    Ok(ClearCacheResult {
+        bytes_freed,
+        removed,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_cache_targets_never_include_games_or_config() {
+        let targets = cache_targets();
+        assert_eq!(targets.len(), 4);
+        let games_dir = util::games_dir().unwrap();
+        let runtime_dir = util::runtime_cache_dir().unwrap();
+        let settings = util::settings_path().unwrap();
+        let sources = util::catalog_sources_path().unwrap();
+        for target in &targets {
+            assert!(
+                !target.starts_with(&games_dir),
+                "clear cache must not touch installed games: {target:?}"
+            );
+            assert!(
+                !target.starts_with(&runtime_dir),
+                "clear cache must not touch runtimes: {target:?}"
+            );
+            assert_ne!(target, &settings);
+            assert_ne!(target, &sources);
+        }
+        let names: HashSet<String> = targets
+            .iter()
+            .map(|p| {
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert!(names.contains("catalog-cache.json"));
+        assert!(names.contains("link-preview-cache.json"));
+        assert!(names.contains(".archives"));
+        assert!(names.contains("updates"));
+    }
 }
 
 #[tauri::command]

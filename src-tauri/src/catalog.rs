@@ -297,9 +297,71 @@ fn apply_link_metadata(game: &mut GameEntry, meta: &LinkMetadata) {
     }
 }
 
+/// Apply whatever link metadata is already in the local cache — no network.
+/// This is the fast path used when a catalog load returns: the JSON is in
+/// hand immediately, and fetching fresh metadata for every game page is
+/// deferred to background enrichment / on-demand detail loads.
+pub fn apply_cached_metadata(games: &mut [GameEntry]) {
+    let cache = linkmeta::load_cache();
+    if cache.is_empty() {
+        return;
+    }
+    for game in games.iter_mut() {
+        if let Some(cached) = cache.get(&game.url) {
+            let meta = cached.metadata();
+            apply_link_metadata(game, &meta);
+        }
+    }
+}
+
+fn cached_entry_fresh(entry: &CachedLink, force_refresh: bool, now: u64) -> bool {
+    !force_refresh && entry.manifest_checked && linkmeta::is_fresh(entry, now)
+}
+
+/// Whether any game's cached link metadata is missing or past its TTL, i.e.
+/// whether a background enrichment pass would actually fetch anything.
+pub fn metadata_stale(games: &[GameEntry]) -> bool {
+    let cache = linkmeta::load_cache();
+    let now = util::now_unix();
+    games.iter().any(|game| {
+        cache
+            .get(&game.url)
+            .map(|entry| !cached_entry_fresh(entry, false, now))
+            .unwrap_or(true)
+    })
+}
+
+fn merge_cached_link(
+    previous: Option<&CachedLink>,
+    meta: &LinkMetadata,
+    now: u64,
+) -> CachedLink {
+    let keep = |new: String, old: Option<String>| -> String {
+        if new.trim().is_empty() {
+            old.unwrap_or_default()
+        } else {
+            new
+        }
+    };
+    CachedLink {
+        fetched_at: now,
+        title: keep(meta.title.clone(), previous.map(|p| p.title.clone())),
+        description: keep(
+            meta.description.clone(),
+            previous.map(|p| p.description.clone()),
+        ),
+        image: keep(meta.image.clone(), previous.map(|p| p.image.clone())),
+        favicon: keep(meta.favicon.clone(), previous.map(|p| p.favicon.clone())),
+        pwa_icon: keep(meta.pwa_icon.clone(), previous.map(|p| p.pwa_icon.clone())),
+        manifest_checked: true,
+    }
+}
+
 /// Fill in missing artwork and descriptions from each game page's link preview
 /// (Open Graph / Twitter Card tags). Catalog `icon` and `preview` values are
-/// manual overrides and always win over fetched metadata.
+/// manual overrides and always win over fetched metadata. This fetches game
+/// pages over the network, so callers must not put it on the catalog-load
+/// critical path — run it in the background or on demand for one game.
 pub async fn enrich_games(
     client: &reqwest::Client,
     mut games: Vec<GameEntry>,
@@ -312,7 +374,7 @@ pub async fn enrich_games(
     for (index, game) in games.iter().enumerate() {
         let fresh = cache
             .get(&game.url)
-            .map(|entry| !force_refresh && entry.manifest_checked && linkmeta::is_fresh(entry, now))
+            .map(|entry| cached_entry_fresh(entry, force_refresh, now))
             .unwrap_or(false);
         if !fresh {
             pending.push((index, game.url.clone()));
@@ -337,40 +399,40 @@ pub async fn enrich_games(
                 if meta.is_empty() && !cache.contains_key(&url) {
                     continue;
                 }
-                let previous = cache.get(&url).cloned();
-                let keep = |new: String, old: Option<String>| -> String {
-                    if new.trim().is_empty() {
-                        old.unwrap_or_default()
-                    } else {
-                        new
-                    }
-                };
-                let entry = CachedLink {
-                    fetched_at: now,
-                    title: keep(meta.title, previous.as_ref().map(|p| p.title.clone())),
-                    description: keep(
-                        meta.description,
-                        previous.as_ref().map(|p| p.description.clone()),
-                    ),
-                    image: keep(meta.image, previous.as_ref().map(|p| p.image.clone())),
-                    favicon: keep(meta.favicon, previous.as_ref().map(|p| p.favicon.clone())),
-                    pwa_icon: keep(meta.pwa_icon, previous.as_ref().map(|p| p.pwa_icon.clone())),
-                    manifest_checked: true,
-                };
+                let entry = merge_cached_link(cache.get(&url), &meta, now);
                 cache.insert(url, entry);
             }
         }
         let _ = linkmeta::save_cache(&cache);
     }
 
-    for game in &mut games {
-        let Some(cached) = cache.get(&game.url) else {
-            continue;
-        };
-        let meta = cached.metadata();
-        apply_link_metadata(game, &meta);
-    }
+    apply_cached_metadata(&mut games);
     games
+}
+
+/// Enrich a single game on demand (e.g. when its detail page is opened):
+/// serves the cached entry while fresh, otherwise fetches just that page.
+pub async fn enrich_one(client: &reqwest::Client, mut game: GameEntry) -> GameEntry {
+    let mut cache = linkmeta::load_cache();
+    let now = util::now_unix();
+    let fresh = cache
+        .get(&game.url)
+        .map(|entry| cached_entry_fresh(entry, false, now))
+        .unwrap_or(false);
+    if !fresh {
+        if let Ok(meta) = linkmeta::fetch(client, &game.url).await {
+            if !(meta.is_empty() && !cache.contains_key(&game.url)) {
+                let entry = merge_cached_link(cache.get(&game.url), &meta, now);
+                cache.insert(game.url.clone(), entry);
+                let _ = linkmeta::save_cache(&cache);
+            }
+        }
+    }
+    if let Some(cached) = cache.get(&game.url) {
+        let meta = cached.metadata();
+        apply_link_metadata(&mut game, &meta);
+    }
+    game
 }
 
 pub async fn fetch_remote(client: &reqwest::Client, url: &str) -> Result<Catalog, String> {
@@ -426,12 +488,34 @@ pub fn cached_response(offline: bool) -> Result<CatalogResponse, String> {
     let Some(cache) = load_cache()? else {
         return Err("No cached catalog is available yet.".to_string());
     };
+    let mut games = cache.catalog.games;
+    // Stored entries were saved enriched, but re-applying the (possibly
+    // newer) link cache keeps on-demand/background enrichment visible here.
+    apply_cached_metadata(&mut games);
     Ok(CatalogResponse {
-        games: cache.catalog.games,
+        games,
         sources: catalog_urls(),
         offline,
         fetched_at: cache.fetched_at,
     })
+}
+
+/// Replace one entry in the cached catalog (used after on-demand enrichment
+/// of a single game) and persist it with the cache's original fetched_at.
+pub async fn update_cached_game(entry: &GameEntry) -> Result<(), String> {
+    let Some(mut cache) = load_cache()? else {
+        return Err("No cached catalog is available yet.".to_string());
+    };
+    let Some(existing) = cache
+        .catalog
+        .games
+        .iter_mut()
+        .find(|game| game.id == entry.id)
+    else {
+        return Err(format!("Game '{}' is not in the cached catalog.", entry.id));
+    };
+    *existing = entry.clone();
+    save_cache(&cache.catalog, cache.fetched_at).await
 }
 
 pub fn find_cached_game(id: &str) -> Result<Option<GameEntry>, String> {
@@ -475,6 +559,35 @@ mod tests {
             focus_iframe: false,
             extensions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn merge_cached_link_keeps_previous_fields_when_new_ones_are_empty() {
+        let previous = CachedLink {
+            fetched_at: 1,
+            title: "Old title".to_string(),
+            description: "Old description".to_string(),
+            image: "https://example.com/old.jpg".to_string(),
+            favicon: "https://example.com/old.ico".to_string(),
+            pwa_icon: "https://example.com/old.png".to_string(),
+            manifest_checked: false,
+        };
+        let meta = LinkMetadata {
+            title: String::new(),
+            description: "New description".to_string(),
+            image: String::new(),
+            favicon: "https://example.com/new.ico".to_string(),
+            manifest: String::new(),
+            pwa_icon: String::new(),
+        };
+        let merged = merge_cached_link(Some(&previous), &meta, 99);
+        assert_eq!(merged.fetched_at, 99);
+        assert!(merged.manifest_checked);
+        assert_eq!(merged.title, "Old title");
+        assert_eq!(merged.description, "New description");
+        assert_eq!(merged.image, "https://example.com/old.jpg");
+        assert_eq!(merged.favicon, "https://example.com/new.ico");
+        assert_eq!(merged.pwa_icon, "https://example.com/old.png");
     }
 
     #[test]

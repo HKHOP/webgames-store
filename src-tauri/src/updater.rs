@@ -488,10 +488,14 @@ pub async fn install(app: &AppHandle, client: &reqwest::Client) -> Result<(), St
     launch(app, &installer)
 }
 
+pub(crate) fn updates_dir() -> Result<std::path::PathBuf, String> {
+    Ok(util::app_data_dir()?.join("updates"))
+}
+
 /// Remove stale downloaded installers so old update files do not pile up.
 /// The AppImage this process is running from is never touched.
 pub fn cleanup_updates() {
-    let Ok(dir) = util::app_data_dir().map(|d| d.join("updates")) else {
+    let Ok(dir) = updates_dir() else {
         return;
     };
     let running = std::env::var_os("APPIMAGE").map(PathBuf::from);

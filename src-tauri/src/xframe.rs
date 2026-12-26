@@ -90,7 +90,9 @@ fn augment_extension(destination: &Path) -> Result<(), String> {
         .as_object_mut()
         .and_then(|value| value.get_mut("rule_resources"))
         .and_then(|value| value.as_array_mut())
-        .ok_or_else(|| "The extension has an invalid declarative_net_request section.".to_string())?;
+        .ok_or_else(|| {
+            "The extension has an invalid declarative_net_request section.".to_string()
+        })?;
     if !resources
         .iter()
         .any(|resource| resource.get("path").and_then(|path| path.as_str()) == Some(RULES_FILE))
@@ -187,8 +189,10 @@ fn extract_zip(zip_bytes: &[u8], destination: &Path) -> Result<(), String> {
     }
 
     if !extracted_extension_present(destination) {
-        return Err("The downloaded extension did not contain its manifest and background script."
-            .to_string());
+        return Err(
+            "The downloaded extension did not contain its manifest and background script."
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -199,6 +203,30 @@ fn extract_zip(zip_bytes: &[u8], destination: &Path) -> Result<(), String> {
 pub fn cached_extension() -> Option<PathBuf> {
     let dir = extension_dir().ok()?;
     extension_installed(&dir).then_some(dir)
+}
+
+#[derive(serde::Deserialize)]
+struct ExtensionManifest {
+    version: Option<String>,
+}
+
+fn installed_version(dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let manifest = serde_json::from_str::<ExtensionManifest>(&text).ok()?;
+    manifest.version.filter(|v| !v.trim().is_empty())
+}
+
+/// Store-extension update detection: returns the installed version and the
+/// resolved spec when the downloaded copy is missing or differs from the
+/// build the hosted `versions.json` (or the pinned fallback) resolves to.
+/// Legacy marker-less installs count as up to date while the hosted
+/// manifest is unreachable, mirroring `ensure_downloaded`.
+pub async fn pending_update(client: &reqwest::Client) -> Option<(Option<String>, ExtensionSpec)> {
+    let dir = extension_dir().ok()?;
+    let (spec, from_remote) = resolve_spec(client, spec()).await;
+    let up_to_date = extension_installed(&dir)
+        && (marker_matches(spec.slug, &spec.version, &spec.sha256) || !from_remote);
+    (!up_to_date).then_some((installed_version(&dir), spec))
 }
 
 /// Download the latest Ignore X-Frame-Options CRX from this repository and
@@ -350,8 +378,7 @@ mod tests {
 
         augment_extension(&temp).unwrap();
         let manifest: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(temp.join("manifest.json")).unwrap())
-                .unwrap();
+            serde_json::from_str(&fs::read_to_string(temp.join("manifest.json")).unwrap()).unwrap();
         assert_eq!(
             manifest["declarative_net_request"]["rule_resources"][0]["path"],
             RULES_FILE

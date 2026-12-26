@@ -53,6 +53,20 @@ pub fn cached_extension() -> Option<PathBuf> {
     installed_version(&dir).is_some().then_some(dir)
 }
 
+/// Store-extension update detection: returns the installed version and the
+/// resolved spec when the downloaded copy is missing or differs from the
+/// build the hosted `versions.json` (or the pinned fallback) resolves to.
+/// Legacy marker-less installs matching the pinned version count as
+/// up to date, mirroring `ensure_downloaded`.
+pub async fn pending_update(client: &reqwest::Client) -> Option<(Option<String>, ExtensionSpec)> {
+    let dir = extension_dir().ok()?;
+    let (spec, from_remote) = resolve_spec(client, spec()).await;
+    let installed = installed_version(&dir);
+    let up_to_date = installed.as_deref() == Some(spec.version.as_str())
+        && (marker_matches(spec.slug, &spec.version, &spec.sha256) || !from_remote);
+    (!up_to_date).then_some((installed, spec))
+}
+
 fn extract_archive(archive_path: &Path, destination: &Path) -> Result<(), String> {
     if destination.exists() {
         fs::remove_dir_all(destination)

@@ -165,15 +165,19 @@ fn file_sha256_matches(path: &std::path::Path, expected: &str) -> bool {
     format!("{digest:x}") == expected
 }
 
+/// Folder holding downloaded extension archives (the extracted copies and
+/// installed markers next to it are the installed extensions, not cache).
+pub(crate) fn archives_dir() -> Result<PathBuf, String> {
+    Ok(util::app_data_dir()?.join("extensions").join(".archives"))
+}
+
 async fn download_inner(
     app: Option<&AppHandle>,
     client: &reqwest::Client,
     spec: &ExtensionSpec,
     game_id: Option<&str>,
 ) -> Result<PathBuf, String> {
-    let dir = util::app_data_dir()?
-        .join("extensions")
-        .join(".archives");
+    let dir = archives_dir()?;
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| format!("Could not create the extension cache folder: {e}"))?;

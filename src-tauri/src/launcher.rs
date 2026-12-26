@@ -638,6 +638,7 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
             let _ = std::fs::remove_dir_all(stale);
         }
     } else {
+        crate::game_extension::prune_removed(&dir, &game.entry.extensions);
         for extension in &game.entry.extensions {
             match crate::game_extension::cached_extension(&dir, extension) {
                 Some(path) => extensions.push(path),

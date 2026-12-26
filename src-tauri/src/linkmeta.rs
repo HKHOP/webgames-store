@@ -70,7 +70,7 @@ struct CacheFile {
     entries: HashMap<String, CachedLink>,
 }
 
-fn cache_path() -> Result<std::path::PathBuf, String> {
+pub(crate) fn cache_path() -> Result<std::path::PathBuf, String> {
     Ok(util::app_data_dir()?.join("link-preview-cache.json"))
 }
 

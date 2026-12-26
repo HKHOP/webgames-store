@@ -10,6 +10,7 @@ use crate::util::ProgressEvent;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
@@ -86,8 +87,7 @@ fn write_marker(game_dir: &Path, extension: &GameExtension) -> Result<(), String
         version: extension.version.trim().to_string(),
     };
     let bytes = serde_json::to_vec_pretty(&marker).map_err(|e| e.to_string())?;
-    fs::write(&path, bytes)
-        .map_err(|e| format!("Could not record the installed extension: {e}"))
+    fs::write(&path, bytes).map_err(|e| format!("Could not record the installed extension: {e}"))
 }
 
 /// The already-downloaded folder for this game's extension, if present.
@@ -95,6 +95,51 @@ fn write_marker(game_dir: &Path, extension: &GameExtension) -> Result<(), String
 pub fn cached_extension(game_dir: &Path, extension: &GameExtension) -> Option<PathBuf> {
     let dir = extension_dir(game_dir, extension);
     dir.join("manifest.json").is_file().then_some(dir)
+}
+
+/// Version recorded in the installed marker for this extension, if any.
+pub fn installed_version(game_dir: &Path, extension: &GameExtension) -> Option<String> {
+    let text = fs::read_to_string(marker_path(game_dir, extension)).ok()?;
+    let marker = serde_json::from_str::<InstalledMarker>(&text).ok()?;
+    let version = marker.version.trim();
+    (!version.is_empty()).then(|| version.to_string())
+}
+
+/// Whether the downloaded copy differs from what the catalog now declares
+/// (URL / pinned SHA-256 / version), or is missing entirely. This is the
+/// per-game extension update check; `ensure_downloaded` re-downloads when
+/// it reports true.
+pub fn update_available(game_dir: &Path, extension: &GameExtension) -> bool {
+    cached_extension(game_dir, extension).is_none() || !marker_matches(game_dir, extension)
+}
+
+/// Remove downloaded per-game extensions (folders and markers) that the
+/// catalog no longer lists for this game, plus leftover `.part` downloads,
+/// so shrinking a game's `extensions` list in the catalog does not leave
+/// stale copies behind. Listed extensions are untouched.
+pub fn prune_removed(game_dir: &Path, extensions: &[GameExtension]) {
+    let root = game_dir.join("extensions");
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    let keep: HashSet<&str> = extensions.iter().map(|e| e.id.as_str()).collect();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        if name.starts_with('.') && name.ends_with(".part") {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        let id = name.strip_suffix(".json").unwrap_or(name.as_str());
+        if keep.contains(id) {
+            continue;
+        }
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(&path);
+        } else if name.ends_with(".json") {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 fn extract_archive(archive_path: &Path, destination: &Path) -> Result<(), String> {
@@ -206,7 +251,15 @@ async fn download_archive(
     let mut hasher = Sha256::new();
     let mut downloaded = 0u64;
     let mut last_emit = Instant::now() - Duration::from_secs(1);
-    emit(app, extension, game_id, "downloading", 0, total, &format!("Downloading {title}"));
+    emit(
+        app,
+        extension,
+        game_id,
+        "downloading",
+        0,
+        total,
+        &format!("Downloading {title}"),
+    );
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| format!("{title} download interrupted: {e}"))?;
@@ -220,7 +273,15 @@ async fn download_archive(
             .map_err(|e| format!("Could not write the {title} download: {e}"))?;
         downloaded += chunk.len() as u64;
         if last_emit.elapsed() >= Duration::from_millis(120) {
-            emit(app, extension, game_id, "downloading", downloaded, total, &format!("Downloading {title}"));
+            emit(
+                app,
+                extension,
+                game_id,
+                "downloading",
+                downloaded,
+                total,
+                &format!("Downloading {title}"),
+            );
             last_emit = Instant::now();
         }
     }
@@ -238,7 +299,15 @@ async fn download_archive(
             ));
         }
     }
-    emit(app, extension, game_id, "downloading", downloaded, total, &format!("Downloaded {title}"));
+    emit(
+        app,
+        extension,
+        game_id,
+        "downloading",
+        downloaded,
+        total,
+        &format!("Downloaded {title}"),
+    );
     Ok(part)
 }
 
@@ -259,7 +328,15 @@ pub async fn ensure_downloaded(
     let run = async {
         let extensions_root = game_dir.join("extensions");
         let archive = download_archive(app, client, extension, game_id, &extensions_root).await?;
-        emit(app, extension, game_id, "extracting", 0, None, &format!("Extracting {}…", extension.title()));
+        emit(
+            app,
+            extension,
+            game_id,
+            "extracting",
+            0,
+            None,
+            &format!("Extracting {}…", extension.title()),
+        );
         let extract_dir = dir.clone();
         let archive_for_extract = archive.clone();
         tokio::task::spawn_blocking(move || {
@@ -270,7 +347,15 @@ pub async fn ensure_downloaded(
         .await
         .map_err(|e| format!("Extension extraction task failed: {e}"))??;
         write_marker(game_dir, extension)?;
-        emit(app, extension, game_id, "done", 0, None, &format!("{} ready", extension.title()));
+        emit(
+            app,
+            extension,
+            game_id,
+            "done",
+            0,
+            None,
+            &format!("{} ready", extension.title()),
+        );
         Ok::<PathBuf, String>(dir)
     };
     match run.await {
@@ -317,6 +402,58 @@ mod tests {
         changed.version = "2".to_string();
         assert!(!marker_matches(&temp, &changed));
 
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn update_available_when_marker_differs_or_copy_is_missing() {
+        let temp = std::env::temp_dir().join(format!(
+            "wgs-game-ext-update-test-{}-{}",
+            std::process::id(),
+            crate::util::now_unix()
+        ));
+        let ext = extension();
+        // Nothing downloaded yet.
+        assert!(update_available(&temp, &ext));
+
+        let dir = extension_dir(&temp, &ext);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("manifest.json"), "{}").unwrap();
+        write_marker(&temp, &ext).unwrap();
+        assert_eq!(installed_version(&temp, &ext).as_deref(), Some("1"));
+        assert!(!update_available(&temp, &ext));
+
+        let mut changed = ext.clone();
+        changed.version = "2".to_string();
+        assert!(update_available(&temp, &changed));
+
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn prune_removed_drops_extensions_no_longer_in_the_catalog() {
+        let temp = std::env::temp_dir().join(format!(
+            "wgs-game-ext-prune-test-{}-{}",
+            std::process::id(),
+            crate::util::now_unix()
+        ));
+        let keep = extension();
+        let mut gone = extension();
+        gone.id = "gone-ext".to_string();
+        for ext in [&keep, &gone] {
+            let dir = extension_dir(&temp, ext);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("manifest.json"), "{}").unwrap();
+            write_marker(&temp, ext).unwrap();
+        }
+        fs::write(temp.join("extensions").join(".gone-ext-1.part"), "leftover").unwrap();
+
+        prune_removed(&temp, std::slice::from_ref(&keep));
+
+        assert!(extension_dir(&temp, &keep).join("manifest.json").is_file());
+        assert!(marker_path(&temp, &keep).is_file());
+        assert!(!extension_dir(&temp, &gone).exists());
+        assert!(!marker_path(&temp, &gone).exists());
         let _ = fs::remove_dir_all(&temp);
     }
 }

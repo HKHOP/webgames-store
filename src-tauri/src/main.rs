@@ -63,6 +63,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::load_catalog,
             commands::load_cached_catalog,
+            commands::refresh_game_metadata,
             commands::get_catalog_sources,
             commands::save_catalog_sources,
             commands::list_installed,
@@ -75,6 +76,7 @@ fn main() {
             commands::update_runtimes,
             commands::remove_runtime_version,
             commands::clean_runtime_cache,
+            commands::clear_caches,
             commands::get_app_settings,
             commands::set_dedicated_graphics,
             commands::get_app_version,
