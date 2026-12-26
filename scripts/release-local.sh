@@ -27,8 +27,9 @@ npm run build:windows-cross
 echo "== Android APK =="
 sh scripts/build-android.sh
 
-APPIMAGE=$(ls desktop/target/release/bundle/appimage/*_amd64.AppImage | head -1)
-NSIS=$(ls desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe | head -1)
+# newest build of each (old versions stay in target/)
+APPIMAGE=$(ls -t desktop/target/release/bundle/appimage/*_amd64.AppImage | head -1)
+NSIS=$(ls -t desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe | head -1)
 APK=android/app/build/outputs/apk/release/app-release.apk
 
 echo "== publishing $TAG =="
