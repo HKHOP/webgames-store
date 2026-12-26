@@ -1002,7 +1002,16 @@ function storeSearchKey() {
 }
 
 function storeCatalogSignature(total) {
-  return `${state.catalogMeta.fetchedAt || 0}|${total}|${storeSearchKey()}|${state.catalogError || ''}`;
+  // Include the artwork/description fields themselves: background link
+  // enrichment fills them in under the same fetched_at, and without this
+  // the already-rendered cards would never repaint (e.g. after Clear
+  // cache empties the preview cache and enrichment later refills it).
+  const artwork = state.catalog
+    .map((g) =>
+      JSON.stringify([g.id, g.preview || '', g.app_icon || '', g.icon || '', g.description || ''])
+    )
+    .join('\n');
+  return `${state.catalogMeta.fetchedAt || 0}|${total}|${storeSearchKey()}|${state.catalogError || ''}|${artwork}`;
 }
 
 function sameIdList(a, b) {
@@ -1663,6 +1672,27 @@ function renderAfterBackgroundRefresh() {
   if (state.view !== 'settings') render();
 }
 
+/// A fresh catalog load carries only manual fields plus whatever link
+/// metadata is already cached on disk. Right after Clear cache (or before
+/// background enrichment has run) that means bare entries — keep the
+/// artwork/description already on screen for those games instead of
+/// stripping every card until enrichment catches up. The backend catalog
+/// cache is unaffected; this is display state only, and the enriched
+/// entries replace these when the `catalog-enriched` event lands.
+function mergeCatalogArtwork(fresh) {
+  if (!state.catalog.length) return fresh;
+  const previous = new Map(state.catalog.map((g) => [g.id, g]));
+  return fresh.map((game) => {
+    const old = previous.get(game.id);
+    if (!old) return game;
+    const merged = { ...game };
+    for (const field of ['preview', 'app_icon', 'icon', 'description']) {
+      if (!hasText(merged[field]) && hasText(old[field])) merged[field] = old[field];
+    }
+    return merged;
+  });
+}
+
 async function fetchCatalog(manual = false, background = false) {
   if (state.catalogLoading) {
     if (manual) toast('The catalog is already refreshing', 'info');
@@ -1674,7 +1704,7 @@ async function fetchCatalog(manual = false, background = false) {
   if (manual && state.view === 'settings') renderSettings();
   try {
     const res = await invoke('load_catalog', { force: manual });
-    state.catalog = res.games || [];
+    state.catalog = mergeCatalogArtwork(res.games || []);
     state.catalogMeta = {
       sources: res.sources || [],
       offline: Boolean(res.offline),
@@ -1682,6 +1712,10 @@ async function fetchCatalog(manual = false, background = false) {
     };
     state.catalogSources = state.catalogMeta.sources;
     state.catalogError = null;
+    // load_catalog synced installed games' metadata to disk before
+    // returning; re-read so the Library reflects it (it previously kept
+    // the objects captured at startup, bare of artwork/descriptions).
+    await fetchInstalled();
     if (manual) {
       toast(
         res.offline ? 'Catalog server unreachable — loaded the cached copy' : 'Catalog updated',
@@ -1740,16 +1774,22 @@ function maybeRefreshGameMetadata(game) {
 async function loadCachedCatalog() {
   try {
     const res = await invoke('load_cached_catalog');
-    if (!res) return;
-    state.catalog = res.games || [];
-    state.catalogMeta = {
-      sources: res.sources || state.catalogSources,
-      offline: false,
-      fetchedAt: res.fetched_at || 0,
-    };
+    if (res) {
+      state.catalog = res.games || [];
+      state.catalogMeta = {
+        sources: res.sources || state.catalogSources,
+        offline: false,
+        fetchedAt: res.fetched_at || 0,
+      };
+    }
   } catch (error) {
     console.error(error);
   }
+  // The backend syncs installed games' catalog fields (artwork,
+  // description, ...) to disk before load_cached_catalog returns, so read
+  // the installed list back only now — reading it in parallel races the
+  // sync and leaves the Library showing stale, bare entries.
+  await fetchInstalled();
 }
 
 async function fetchCatalogSources() {
@@ -2311,7 +2351,9 @@ async function init() {
   render();
   await fetchCatalogSources();
   // Show the cached catalog instantly, then refresh it in the background.
-  await Promise.all([fetchInstalled(), fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), refreshRunningGames()]);
+  // loadCachedCatalog also fetches the installed list after its backend
+  // sync (see there) — fetching it here in parallel would race that sync.
+  await Promise.all([fetchAppVersion(), fetchAppSettings(), loadCachedCatalog(), refreshRunningGames()]);
   render();
   fetchCatalog(false, true);
   checkForUpdate(true);

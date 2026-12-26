@@ -25,7 +25,10 @@
       "authors": [
         "Yendis Entertainment"
       ],
+      "description": "Fast-paced multiplayer browser FPS with parkour movement, class-based combat, and custom maps and game modes.",
       "url": "https://krunker.io/",
+      "icon": "https://images.weserv.nl/?url=icons.duckduckgo.com/ip3/krunker.io.ico&output=png&w=256&h=256",
+      "preview": "https://images.weserv.nl/?url=icons.duckduckgo.com/ip3/krunker.io.ico&output=png&w=256&h=256",
       "block_ads": true
     },
     {
