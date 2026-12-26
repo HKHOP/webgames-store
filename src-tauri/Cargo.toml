@@ -1,6 +1,6 @@
 [package]
 name = "webgames-store"
-version = "0.1.19"
+version = "0.1.20"
 description = "A cross-platform store for web-based games"
 authors = ["HKHOP"]
 license = "MIT"

@@ -138,13 +138,33 @@ fn set_windows_gpu_preference(exe: &Path, dedicated: bool) {
     let _ = cmd.output();
 }
 
+/// Whether a Wayland session is indicated by (session type, display) env
+/// values. Separated from the env read so it can be unit-tested.
 #[cfg(target_os = "linux")]
+fn wayland_session(session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
+    session_type.map(|v| v.eq_ignore_ascii_case("wayland")).unwrap_or(false)
+        || wayland_display.map(|v| !v.is_empty()).unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn in_wayland_session() -> bool {
+    wayland_session(
+        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+    )
+}
+
 /// Apply the store-only dedicated-graphics choice to this process (Linux
 /// WebKitGTK rendering). Must run before the Tauri builder starts the
 /// webview; takes effect on the next store launch after a toggle.
+///
+/// Never applied under Wayland: PRIME render offload makes WebKitGTK
+/// composite every frame through a cross-GPU copy, which turns plain
+/// scrolling of the (2D) store UI into a crawl on hybrid systems. The
+/// store stays on the integrated GPU there; X11 keeps the offload.
 #[cfg(target_os = "linux")]
 pub fn apply_store_gpu_env() {
-    if !dedicated_graphics_enabled() {
+    if !dedicated_graphics_enabled() || in_wayland_session() {
         return;
     }
     if Path::new("/proc/driver/nvidia/version").exists() || Path::new("/sys/module/nvidia").exists()
@@ -772,6 +792,18 @@ fn initialize_windows_profile(exe: &Path, profile: &Path, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_detection_from_session_env() {
+        assert!(wayland_session(Some("wayland"), None));
+        assert!(wayland_session(Some("Wayland"), None));
+        assert!(wayland_session(None, Some("wayland-1")));
+        assert!(wayland_session(Some("x11"), Some("wayland-0")));
+        assert!(!wayland_session(Some("x11"), None));
+        assert!(!wayland_session(Some("tty"), Some("")));
+        assert!(!wayland_session(None, None));
+    }
 
     #[test]
     fn embed_html_escapes_attributes_and_preserves_iframe_options() {

@@ -1080,6 +1080,7 @@ function loadMoreStoreGames() {
   state.storeLoadedCount = end;
   if (main) main.scrollTop = scrollTop;
   updateStoreSentinel(games.length);
+  scheduleStoreImageSync();
   return true;
 }
 
@@ -1093,6 +1094,44 @@ function scheduleStoreLoadCheck() {
     const distance = main.scrollHeight - main.scrollTop - main.clientHeight;
     if (distance < STORE_LOAD_AHEAD_PX) loadMoreStoreGames();
   });
+}
+
+// Cards are never removed from the DOM (that would collapse scroll), but
+// their images are: previews far outside the viewport drop their src so
+// decoded bitmaps don't pile up while scrolling deep into the catalog.
+// Card media has a fixed 16/9 box, so unloading cannot shift layout, and
+// images restore as they approach the viewport again.
+const STORE_IMAGE_UNLOAD_PX = 2400;
+let storeImageSyncFrame = 0;
+
+function syncStoreImageLoading() {
+  storeImageSyncFrame = 0;
+  if (state.view !== 'store') return;
+  const grid = $('#game-grid');
+  const scroller = $('#main-scroll');
+  if (!grid || !scroller) return;
+  const box = scroller.getBoundingClientRect();
+  const topLimit = box.top - STORE_IMAGE_UNLOAD_PX;
+  const bottomLimit = box.bottom + STORE_IMAGE_UNLOAD_PX;
+  grid.querySelectorAll('.game-card').forEach((card) => {
+    const rect = card.getBoundingClientRect();
+    const far = rect.bottom < topLimit || rect.top > bottomLimit;
+    card.querySelectorAll('img').forEach((img) => {
+      if (far) {
+        if (img.dataset.fullSrc === undefined && img.hasAttribute('src')) {
+          img.dataset.fullSrc = img.getAttribute('src');
+        }
+        if (img.hasAttribute('src')) img.removeAttribute('src');
+      } else if (img.dataset.fullSrc && !img.hasAttribute('src')) {
+        img.src = img.dataset.fullSrc;
+      }
+    });
+  });
+}
+
+function scheduleStoreImageSync() {
+  if (storeImageSyncFrame) return;
+  storeImageSyncFrame = requestAnimationFrame(syncStoreImageLoading);
 }
 
 function ensureStoreObserver() {
@@ -1177,6 +1216,7 @@ function renderStore() {
   // If the first batch does not fill the viewport, the sentinel/observer
   // (or the scroll fallback) will immediately pull in the next batch.
   scheduleStoreLoadCheck();
+  scheduleStoreImageSync();
 }
 
 function renderLibrary() {
@@ -2274,7 +2314,14 @@ function bindEvents() {
   attachGrid('#game-grid');
   attachGrid('#library-grid');
   ensureStoreObserver();
-  $('#main-scroll')?.addEventListener('scroll', scheduleStoreLoadCheck, { passive: true });
+  $('#main-scroll')?.addEventListener(
+    'scroll',
+    () => {
+      scheduleStoreLoadCheck();
+      scheduleStoreImageSync();
+    },
+    { passive: true }
+  );
 
   $('#view-downloads')?.addEventListener('click', (event) => {
     const clearBtn = event.target.closest('[data-clear-download-history]');
