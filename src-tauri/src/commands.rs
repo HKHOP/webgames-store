@@ -465,6 +465,16 @@ pub async fn install_game(
     let entry: GameEntry = catalog::find_cached_game(&game_id)?.ok_or_else(|| {
         format!("Game '{game_id}' was not found in the catalog. Refresh the catalog and try again.")
     })?;
+    // iOS/iPadOS runs on WebKit, which cannot load Chrome extensions. A game
+    // that needs them is refused here, and the store shows the same reason as
+    // a popup before even calling this.
+    #[cfg(target_os = "ios")]
+    if !entry.extensions.is_empty() {
+        return Err(format!(
+            "{} needs browser extensions, which iOS/iPadOS does not support.",
+            entry.name
+        ));
+    }
     let client = util::http_client();
     let existing = games::find_installed(&game_id)?;
     if let Some(game) = &existing {
@@ -621,6 +631,41 @@ pub async fn launch_game(game_id: String) -> Result<Option<String>, String> {
     {
         launcher::launch_installed_game(&game_id)?;
         Ok(None)
+    }
+}
+
+/// Opens a game in the full-screen iOS/iPadOS game webview.
+#[tauri::command]
+pub fn open_game_view(app: AppHandle, url: String) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(crate::ios_game_view::open(&url));
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|e| format!("Could not open the game view: {e}"))?
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, url);
+        Err("Games open in their own window on this platform.".to_string())
+    }
+}
+
+/// Closes the iOS/iPadOS game webview, if one is open.
+#[tauri::command]
+pub fn close_game_view(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        app.run_on_main_thread(crate::ios_game_view::close)
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(())
     }
 }
 

@@ -8,6 +8,8 @@ mod focus;
 mod game_extension;
 mod games;
 mod integration;
+#[cfg(target_os = "ios")]
+mod ios_game_view;
 mod launcher;
 mod linkmeta;
 mod process;
@@ -72,6 +74,8 @@ pub fn run() {
             commands::install_game,
             commands::uninstall_game,
             commands::launch_game,
+            commands::open_game_view,
+            commands::close_game_view,
             commands::running_games,
             commands::close_game,
             commands::get_runtime_status,

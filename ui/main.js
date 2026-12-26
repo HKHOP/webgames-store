@@ -43,7 +43,6 @@ const state = {
   running: new Set(),
   runtimeStatus: null,
   platform: 'desktop',
-  mobileGameUrl: null,
   appSettings: { dedicatedGraphics: true, hybridGraphics: false },
   runtimeBusy: false,
   runtimeProgress: null,
@@ -813,12 +812,28 @@ function toast(message, type = 'info', timeout = 3800) {
 
 let modalResolve = null;
 
-function showConfirm(title, message, confirmLabel = 'Confirm') {
+function showConfirm(title, message, confirmLabel = 'Confirm', danger = true) {
   return new Promise((resolve) => {
     modalResolve = resolve;
     $('#modal-title').textContent = title;
     $('#modal-message').textContent = message;
-    $('#modal-confirm').textContent = confirmLabel;
+    const confirmBtn = $('#modal-confirm');
+    confirmBtn.textContent = confirmLabel;
+    confirmBtn.className = danger ? 'btn danger' : 'btn primary';
+    $('#modal-cancel').classList.remove('hidden');
+    $('#modal').classList.remove('hidden');
+  });
+}
+
+function showInfo(title, message, confirmLabel = 'OK') {
+  return new Promise((resolve) => {
+    modalResolve = resolve;
+    $('#modal-title').textContent = title;
+    $('#modal-message').textContent = message;
+    const confirmBtn = $('#modal-confirm');
+    confirmBtn.textContent = confirmLabel;
+    confirmBtn.className = 'btn primary';
+    $('#modal-cancel').classList.add('hidden');
     $('#modal').classList.remove('hidden');
   });
 }
@@ -1277,6 +1292,8 @@ function renderDetail() {
   const busyGame = busyInstall || busyUninstall || busyLaunch || busyStop || gameRunning;
   const prog = state.installProgress[game.id] || null;
   const showProgress = busyInstall || Boolean(prog);
+  const needsExtensions =
+    state.platform === 'ios' && Array.isArray(game.extensions) && game.extensions.length > 0;
 
   let actions = '';
   if (installed) {
@@ -1331,6 +1348,7 @@ function renderDetail() {
       game.extensions.map((ext) => ext.name || ext.id).join(', '),
     ]);
   }
+  if (needsExtensions) detailRows.push(['Extensions', 'Required — not available on iOS']);
   const detailRowsHtml = detailRows
     .filter(([, value]) => hasText(String(value ?? '')))
     .map(
@@ -1941,6 +1959,15 @@ async function installGame(id) {
   if (state.installing[id]) return;
   const repairing = Boolean(findInstalled(id));
   const gameForTask = findGame(id) || findInstalled(id);
+  // iOS/iPadOS uses WebKit and has no extension support, so a game that needs
+  // browser extensions cannot be installed there.
+  if (state.platform === 'ios' && Array.isArray(gameForTask?.extensions) && gameForTask.extensions.length) {
+    await showInfo(
+      'Not available on iOS',
+      `${gameForTask.name} needs browser extensions, which iOS/iPadOS does not support, so it cannot be installed on this device.`
+    );
+    return;
+  }
   const downloadTaskId = `install:${id}`;
   beginDownloadTask({
     id: downloadTaskId,
@@ -2015,9 +2042,10 @@ async function launchGame(id) {
   render();
   try {
     const gameUrl = await invoke('launch_game', { gameId: id });
-    if (state.platform === 'ios' && gameUrl) {
-      state.mobileGameUrl = gameUrl;
-      showMobileGame(gameUrl, name);
+    if (state.platform === 'ios') {
+      // The game opens in its own full-screen WKWebView over the store, so
+      // sites that block framing still work and there is no store chrome.
+      if (gameUrl) await invoke('open_game_view', { url: gameUrl });
       return;
     }
     toast(`Launching ${name}…`, 'success');
@@ -2292,7 +2320,6 @@ async function handleProgress(p) {
 }
 
 function bindEvents() {
-  document.getElementById('mobile-game-back')?.addEventListener('click', closeMobileGame);
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.view));
   });
@@ -2428,22 +2455,6 @@ async function init() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshRunningGames();
   });
-}
-
-function showMobileGame(url, name) {
-  const panel = document.getElementById('mobile-game');
-  document.getElementById('mobile-game-title').textContent = name;
-  document.getElementById('mobile-game-frame').src = url;
-  panel.classList.remove('hidden');
-  panel.setAttribute('aria-hidden', 'false');
-}
-
-function closeMobileGame() {
-  const panel = document.getElementById('mobile-game');
-  document.getElementById('mobile-game-frame').src = 'about:blank';
-  panel.classList.add('hidden');
-  panel.setAttribute('aria-hidden', 'true');
-  state.mobileGameUrl = null;
 }
 
 window.addEventListener('DOMContentLoaded', init);

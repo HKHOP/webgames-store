@@ -1,6 +1,6 @@
 [package]
 name = "webgames-store"
-version = "0.1.21"
+version = "0.1.22"
 description = "A cross-platform store for web-based games"
 authors = ["HKHOP"]
 license = "MIT"
@@ -32,6 +32,25 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSURLRequest"] }
+objc2-ui-kit = { version = "0.3", features = [
+  "UIApplication",
+  "UIButton",
+  "UIColor",
+  "UIControl",
+  "UIGestureRecognizer",
+  "UIPinchGestureRecognizer",
+  "UIScrollView",
+  "UIView",
+  "UIViewController",
+  "UIWindow",
+  "objc2-core-foundation",
+] }
+objc2-web-kit = { version = "0.3", features = ["WKNavigation", "WKWebView", "WKWebViewConfiguration"] }
 
 [profile.dev]
 # Fastest compile/iteration profile: no optimization, minimal debug info.

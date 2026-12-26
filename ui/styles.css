@@ -58,8 +58,8 @@ button {
 
 #app {
   display: flex;
-  height: 100vh;
-  width: 100vw;
+  height: 100%;
+  width: 100%;
 }
 
 /* ------------------------------ Sidebar ------------------------------ */
@@ -2103,28 +2103,22 @@ button {
     display: none;
   }
 }
-.mobile-game {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  background: #101117;
-}
-.mobile-game.hidden { display: none; }
-.mobile-game-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 54px;
-  padding: 6px 12px;
-  color: #fff;
-  background: #191a22;
-}
-.mobile-game-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-game iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 body.ios-platform .runtime-banner,
 body.ios-platform #forced-banner,
 body.ios-platform .storage-panel,
 body.ios-platform .runtime-panel,
 body.ios-platform .updater-panel { display: none !important; }
+
+/* iOS/iPadOS: keep the sidebar (and its refresh button) and the main column
+   clear of the notch, status bar and home indicator. */
+body.ios-platform {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+body.ios-platform .sidebar {
+  padding: calc(22px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+}
+body.ios-platform .main {
+  padding-right: calc(22px + env(safe-area-inset-right));
+  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+}
