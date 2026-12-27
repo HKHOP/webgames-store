@@ -11,11 +11,10 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: Assets.xcassets
       - path: ../ui
         type: folder
         buildPhase: resources
-    resources:
-      - path: Assets.xcassets
     info:
       path: Info.plist
       properties:
