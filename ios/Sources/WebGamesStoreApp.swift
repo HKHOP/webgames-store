@@ -35,7 +35,8 @@ final class StoreController: ObservableObject {
       forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
     ) { _ in
       WKWebsiteDataStore.default().removeData(
-        ofTypes: [.diskCache, .memoryCache], modifiedSince: Date.distantPast) {}
+        ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache],
+        modifiedSince: Date.distantPast) {}
     }
   }
 
@@ -115,7 +116,7 @@ struct GameWebView: UIViewRepresentable {
     view.uiDelegate = context.coordinator
     view.scrollView.pinchGestureRecognizer?.isEnabled = false
     view.scrollView.bouncesZoom = false
-    view.scrollView.allowsLinkPreview = false
+    view.allowsLinkPreview = false
     view.backgroundColor = .white
     context.coordinator.targetURL = url
     view.load(URLRequest(url: url))
@@ -193,7 +194,7 @@ struct StoreWebView: UIViewRepresentable {
     let view = WKWebView(frame: .zero, configuration: config)
     view.scrollView.pinchGestureRecognizer?.isEnabled = false
     view.scrollView.bouncesZoom = false
-    view.scrollView.allowsLinkPreview = false
+    view.allowsLinkPreview = false
     view.isOpaque = false
     view.backgroundColor = UIColor(red: 0.027, green: 0.024, blue: 0.055, alpha: 1)
     context.coordinator.webView = view
@@ -203,7 +204,8 @@ struct StoreWebView: UIViewRepresentable {
     StoreBackend.shared.onCatalogEnriched = { [weak controller] in
       DispatchQueue.main.async {
         controller?.storeWebView?.evaluateJavaScript(
-          "window.__wgsEvent && window.__wgsEvent('catalog-enriched', null)", nil)
+          "window.__wgsEvent && window.__wgsEvent('catalog-enriched', null)",
+          completionHandler: nil)
       }
     }
     if let index = Bundle.main.url(
@@ -249,7 +251,7 @@ struct StoreWebView: UIViewRepresentable {
       let script =
         "window.__wgsResolve && window.__wgsResolve(\(id), \(ok ? "true" : "false"), \(payload))"
       DispatchQueue.main.async { [weak self] in
-        self?.webView?.evaluateJavaScript(script)
+        self?.webView?.evaluateJavaScript(script, completionHandler: nil)
       }
     }
 

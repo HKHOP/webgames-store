@@ -510,6 +510,12 @@ pub fn is_installed_game_running(game: &games::InstalledGame) -> Result<bool, St
 pub fn running_installed_games() -> Result<Vec<String>, String> {
     let mut targets = Vec::new();
     for game in games::installed_games()? {
+        // A background asset pre-download runs Chromium (and its helper
+        // processes) against the game's profile, but the game itself is not
+        // open yet; don't report it as running in the UI.
+        if crate::asset_prefetch::prefetch_in_progress(&game) {
+            continue;
+        }
         let (runtime_dir, profile) = runtime_paths(&game)?;
         targets.push((game.entry.id, runtime_dir, profile));
     }

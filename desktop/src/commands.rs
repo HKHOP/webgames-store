@@ -461,6 +461,7 @@ pub async fn install_game(
     state: State<'_, AppState>,
     game_id: String,
 ) -> Result<InstalledGame, String> {
+    let _download_guard = crate::background::begin_download();
     let _guard = state.op_lock.lock().await;
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let _ = &app;
@@ -660,6 +661,7 @@ pub async fn launch_game(app: AppHandle, game_id: String) -> Result<Option<Strin
             })
             .unwrap_or(false);
         if needs {
+            let _download_guard = crate::background::begin_download();
             let (tx, rx) = tokio::sync::oneshot::channel();
             let app2 = app.clone();
             let id2 = game_id.clone();
@@ -693,6 +695,11 @@ pub fn close_game_view(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn skip_asset_download(game_id: String) -> Result<bool, String> {
+    crate::asset_prefetch::skip_prefetch(&game_id)
+}
+
+#[tauri::command]
 pub fn running_games() -> Result<Vec<String>, String> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     { Ok(Vec::new()) }
@@ -719,6 +726,7 @@ pub async fn update_runtimes(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RuntimeStatus, String> {
+    let _download_guard = crate::background::begin_download();
     let _guard = state.op_lock.lock().await;
     let client = util::http_client();
     let latest_result = runtime::fetch_latest(&client).await;
@@ -934,6 +942,7 @@ pub async fn check_for_update() -> Result<updater::UpdateInfo, String> {
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    let _download_guard = crate::background::begin_download();
     let client = util::http_client();
     updater::install(&app, &client).await
 }

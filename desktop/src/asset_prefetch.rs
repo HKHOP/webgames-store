@@ -42,11 +42,31 @@ const IDLE_DONE: Duration = Duration::from_secs(45);
 const STALL_AFTER: Duration = Duration::from_secs(180);
 const LOCK_STALE_SECS: u64 = 20 * 60;
 const FAILED_TTL_SECS: u64 = 7 * 24 * 60 * 60;
+const CANCELLED_ERR: &str = "skipped by user";
 /// The one game whose asset pre-download is currently running. A launch
 /// asking for the same game waits for it to finish instead of opening a
 /// second Chromium against the same profile.
 static ACTIVE_GAME: Mutex<Option<String>> = Mutex::new(None);
 static ACTIVE_GAME_CHANGED: Condvar = Condvar::new();
+/// Set when the user presses Skip for the active game's asset download.
+static CANCEL_REQUESTED: Mutex<Option<String>> = Mutex::new(None);
+
+fn cancel_requested(game_id: &str) -> bool {
+    CANCEL_REQUESTED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_deref()
+        == Some(game_id)
+}
+
+fn clear_cancel_request(game_id: &str) {
+    let mut cancel = CANCEL_REQUESTED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cancel.as_deref() == Some(game_id) {
+        *cancel = None;
+    }
+}
 
 struct ActiveGameGuard {
     game_id: String,
@@ -54,6 +74,7 @@ struct ActiveGameGuard {
 
 impl Drop for ActiveGameGuard {
     fn drop(&mut self) {
+        clear_cancel_request(&self.game_id);
         let mut active = ACTIVE_GAME
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -121,6 +142,41 @@ pub fn needs_prefetch(game: &InstalledGame) -> bool {
     }
 }
 
+/// Whether this game's background asset pre-download is currently active
+/// (in this process or in another store/launch process holding its lock).
+/// The UI uses this to avoid reporting the hidden headless browser as the
+/// game itself running, and to keep showing the game as still downloading.
+pub fn prefetch_in_progress(game: &InstalledGame) -> bool {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        let _ = game;
+        false
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        {
+            let active = ACTIVE_GAME
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if active.as_deref() == Some(game.entry.id.as_str()) {
+                return true;
+            }
+        }
+        let Ok(dir) = games::game_dir(game) else {
+            return false;
+        };
+        let Ok(text) = std::fs::read_to_string(dir.join(LOCK_FILE)) else {
+            return false;
+        };
+        let mut parts = text.trim().split(':');
+        let pid: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let started_at: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        started_at > 0
+            && util::now_unix().saturating_sub(started_at) < LOCK_STALE_SECS
+            && (pid == 0 || pid_alive(pid))
+    }
+}
+
 fn emit(
     app: Option<&AppHandle>,
     game: &InstalledGame,
@@ -146,6 +202,46 @@ fn emit(
     );
 }
 
+/// Stop the active asset pre-download for `game_id` (the UI's Skip button).
+/// Returns whether there was a running download to skip. The headless browser
+/// is closed and a failed marker is written so the game opens directly next
+/// time instead of retrying the background download.
+pub fn skip_prefetch(game_id: &str) -> Result<bool, String> {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        let _ = game_id;
+        Ok(false)
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        {
+            let active = ACTIVE_GAME
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if active.as_deref() == Some(game_id) {
+                drop(active);
+                let mut cancel = CANCEL_REQUESTED
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                *cancel = Some(game_id.to_string());
+                return Ok(true);
+            }
+        }
+        // Another store/launch process may own the prefetch (for example a
+        // detached launch host). Stop its headless browser and mark it skipped.
+        let Some(game) = games::find_installed(game_id)? else {
+            return Ok(false);
+        };
+        if !prefetch_in_progress(&game) {
+            return Ok(false);
+        }
+        let dir = games::game_dir(&game)?;
+        write_failed_marker(&dir, &game.entry.url, CANCELLED_ERR);
+        let _ = crate::launcher::close_installed_game(game_id);
+        Ok(true)
+    }
+}
+
 /// Kick off a background pre-download (used right after install). Only one
 /// runs at a time across the whole store; extra requests are dropped — the
 /// launch path will pick the game up when it is played.
@@ -156,7 +252,13 @@ pub fn spawn_prefetch(app: AppHandle, game_id: String) {
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
+        // Hold a download guard from the moment the prefetch is requested
+        // (before the install command returns) until the thread finishes, so
+        // the background keep-alive never sees a gap between the install and
+        // its asset pre-download.
+        let guard = crate::background::begin_download();
         std::thread::spawn(move || {
+            let _guard = guard;
             let _ = run_and_emit(&app, &game_id);
         });
     }
@@ -201,6 +303,7 @@ pub fn prepare_cli_launch(game: &InstalledGame) {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn run_for_game(app: Option<&AppHandle>, game: &InstalledGame) -> Result<(), String> {
+    let _download_guard = crate::background::begin_download();
     let game_id = game.entry.id.as_str();
     let dir = games::game_dir(game)?;
     {
@@ -222,6 +325,7 @@ fn run_for_game(app: Option<&AppHandle>, game: &InstalledGame) -> Result<(), Str
                         );
                     }
                     *active = Some(game_id.to_string());
+                    clear_cancel_request(game_id);
                     break;
                 }
                 Some(active_id) if active_id == game_id => {
@@ -248,6 +352,17 @@ fn run_for_game(app: Option<&AppHandle>, game: &InstalledGame) -> Result<(), Str
             0,
             None,
             format!("{} assets ready to play", game.entry.name),
+        ),
+        Err(err) if err == CANCELLED_ERR => emit(
+            app,
+            game,
+            "error",
+            0,
+            None,
+            format!(
+                "Asset download for {} skipped. It will download on first launch instead.",
+                game.entry.name
+            ),
         ),
         Err(err) => emit(
             app,
@@ -498,6 +613,10 @@ fn run_prefetch(app: Option<&AppHandle>, game: &InstalledGame) -> Result<(), Str
         None,
         format!("Downloading {} assets in the background…", game.entry.name),
     );
+    if cancel_requested(&game.entry.id) {
+        write_failed_marker(&dir, &game.entry.url, CANCELLED_ERR);
+        return Err(CANCELLED_ERR.to_string());
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Could not start headless Chromium: {e}"))?;
@@ -557,13 +676,16 @@ fn child_exited(child: &mut Child) -> Option<String> {
     }
 }
 
-fn poll_target_ws(port: u16, child: &mut Child) -> Result<String, String> {
+fn poll_target_ws(port: u16, child: &mut Child, game_id: &str) -> Result<String, String> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|e| format!("Could not create the debug client: {e}"))?;
     loop {
+        if cancel_requested(game_id) {
+            return Err(CANCELLED_ERR.to_string());
+        }
         if let Some(status) = child_exited(child) {
             return Err(format!("headless Chromium exited early ({status})"));
         }
@@ -692,7 +814,7 @@ fn monitor(
     port: u16,
     launch_url: &str,
 ) -> Result<(), String> {
-    let ws_url = poll_target_ws(port, child)?;
+    let ws_url = poll_target_ws(port, child, &game.entry.id)?;
     let mut cdp = Cdp::connect(&ws_url)?;
     let mut net = NetState::new();
     let _ = cdp.call("Network.enable", json!({}), &mut net, child);
@@ -707,6 +829,9 @@ fn monitor(
     let started_at = Instant::now();
     let mut last_eval = Instant::now() - Duration::from_secs(2);
     loop {
+        if cancel_requested(&game.entry.id) {
+            return Err(CANCELLED_ERR.to_string());
+        }
         if let Some(status) = child_exited(child) {
             return Err(format!("headless Chromium exited early ({status})"));
         }

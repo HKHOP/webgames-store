@@ -539,6 +539,10 @@ class StoreBackend(private val context: Context) {
   }
 
   private fun installGame(id: String): JSONObject {
+    return DownloadTracker.track(context) { installGameInternal(id) }
+  }
+
+  private fun installGameInternal(id: String): JSONObject {
     val entry =
         catalogEntry(id)
             ?: throw IllegalArgumentException(
@@ -707,6 +711,18 @@ class StoreBackend(private val context: Context) {
    *  here is each installed game's extensions (re-downloaded when the
    *  catalog's pinned copy changed), exactly like the desktop check. */
   private fun updateRuntimes(): JSONObject {
+    // Only hold the background keep-alive while there is actually an
+    // extension to download; the startup check with nothing to update stays
+    // a quick read-only check.
+    val hasDownloads = extensionUpdates().length() > 0
+    return if (hasDownloads) {
+      DownloadTracker.track(context) { updateRuntimesInternal() }
+    } else {
+      updateRuntimesInternal()
+    }
+  }
+
+  private fun updateRuntimesInternal(): JSONObject {
     var failure: Exception? = null
     for (installed in listInstalled()) {
       val exts = installed.optJSONArray("extensions") ?: continue
@@ -851,6 +867,10 @@ class StoreBackend(private val context: Context) {
   }
 
   private fun installUpdate() {
+    DownloadTracker.track(context) { installUpdateInternal() }
+  }
+
+  private fun installUpdateInternal() {
     val info = checkForUpdate()
     val latest = info.optString("latest_version")
     if (!info.optBoolean("available")) {

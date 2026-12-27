@@ -4,6 +4,11 @@
     <!-- Self-update: installing the downloaded APK needs the user's
          per-source "install unknown apps" grant (Settings prompt first). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Background downloads: keep the process alive while downloads finish
+         after the store window is closed. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -39,6 +44,11 @@
         <receiver
             android:name=".ShortcutPinReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- content:// access to downloaded update APKs for the installer. -->
         <provider

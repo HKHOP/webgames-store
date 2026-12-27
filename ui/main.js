@@ -31,6 +31,8 @@ const state = {
   search: '',
   installing: {},
   installProgress: {},
+  assetProgress: {},
+  skippingAssets: {},
   storeLoadedCount: 0,
   storeSearchKey: null,
   storeCatalogSignature: '',
@@ -187,6 +189,9 @@ function progressPercent(p) {
 
 function progressLabel(p, game) {
   if (!p) return 'Working…';
+  if (p.kind === 'assets') {
+    return `Downloading ${game ? game.name : 'game'} assets…`;
+  }
   const version = p.version ? ` ${p.version}` : '';
   switch (p.stage) {
     case 'starting':
@@ -695,7 +700,16 @@ function renderDownloads() {
                 <h3>${esc(primary.title)}</h3>
                 <p data-dl-status></p>
               </div>
-              <div class="downloads-current-pct" data-dl-pct></div>
+              <div class="downloads-current-side">
+                <div class="downloads-current-pct" data-dl-pct></div>
+                ${
+                  primary.kind === 'assets' && primary.gameId
+                    ? `<button type="button" class="download-skip" data-skip-assets="${attr(primary.gameId)}" ${
+                        state.skippingAssets[primary.gameId] ? 'disabled' : ''
+                      }>${state.skippingAssets[primary.gameId] ? 'Skipping…' : 'Skip'}</button>`
+                    : ''
+                }
+              </div>
             </div>
             <div class="download-progress" data-dl-bar><div class="download-progress-fill" data-dl-fill></div></div>
             <div class="downloads-metrics">
@@ -737,8 +751,14 @@ function renderDownloads() {
     ? `<div class="downloads-section-head"><h3>Queue</h3><span>${queued.length} waiting</span></div>
       <div class="downloads-list">
         ${queued
-          .map(
-            (task) => `<div class="download-row" data-dl-id="${attr(task.id)}">
+          .map((task) => {
+            const skip =
+              task.kind === 'assets' && task.gameId
+                ? `<button type="button" class="download-skip" data-skip-assets="${attr(task.gameId)}" ${
+                    state.skippingAssets[task.gameId] ? 'disabled' : ''
+                  }>${state.skippingAssets[task.gameId] ? 'Skipping…' : 'Skip'}</button>`
+                : '';
+            return `<div class="download-row" data-dl-id="${attr(task.id)}">
               ${taskIconHtml(task, 'download-row-icon')}
               <div class="download-row-main">
                 <div class="download-row-head">
@@ -746,7 +766,10 @@ function renderDownloads() {
                     <span class="downloads-kind">${esc(downloadKindLabel(task.kind))}</span>
                     <strong>${esc(task.title)}</strong>
                   </div>
-                  <span class="download-row-pct" data-dl-pct></span>
+                  <div class="download-row-side">
+                    <span class="download-row-pct" data-dl-pct></span>
+                    ${skip}
+                  </div>
                 </div>
                 <div class="download-row-status" data-dl-status></div>
                 <div class="download-progress small" data-dl-bar><div class="download-progress-fill" data-dl-fill></div></div>
@@ -755,8 +778,8 @@ function renderDownloads() {
                 <strong data-dl-speed></strong>
                 <span data-dl-bytes></span>
               </div>
-            </div>`
-          )
+            </div>`;
+          })
           .join('')}
       </div>`
     : '';
@@ -1346,21 +1369,25 @@ function renderDetail() {
     return;
   }
   maybeRefreshGameMetadata(game);
+  const assetProg = state.assetProgress[game.id] || null;
+  const assetDownloading = Boolean(assetProg);
   const installed = findInstalled(game.id);
+  const showInstalled = Boolean(installed) && !assetDownloading;
   const busyInstall = Boolean(state.installing[game.id]);
   const busyUninstall = state.uninstalling === game.id;
   const busyLaunch = Boolean(state.launching[game.id]);
   const busyStop = state.stopping === game.id;
-  const gameRunning = Boolean(installed) && state.running.has(game.id);
+  const busySkipAssets = Boolean(state.skippingAssets[game.id]);
+  const gameRunning = showInstalled && state.running.has(game.id);
   const forcedLocked = isForcedUpdateLocked();
   const busyGame = busyInstall || busyUninstall || busyLaunch || busyStop || gameRunning;
-  const prog = state.installProgress[game.id] || null;
+  const prog = state.installProgress[game.id] || assetProg || null;
   const showProgress = busyInstall || Boolean(prog);
   const needsExtensions =
     state.platform === 'ios' && Array.isArray(game.extensions) && game.extensions.length > 0;
 
   let actions = '';
-  if (installed) {
+  if (showInstalled) {
     const mainButton = gameRunning
       ? `<button class="btn stop" data-action="close" type="button" ${busyStop ? 'disabled' : ''}>
           ${busyStop ? '<span class="btn-spinner"></span><span>Closing…</span>' : `${icons.stop}<span>Close game</span>`}
@@ -1375,6 +1402,14 @@ function renderDetail() {
       </button>
       <button class="btn danger" data-action="uninstall" type="button" ${busyGame ? 'disabled' : ''}>
         ${busyUninstall ? '<span class="btn-spinner"></span><span>Removing…</span>' : `${icons.trash}<span>Uninstall</span>`}
+      </button>`;
+  } else if (assetDownloading) {
+    actions = `
+      <button class="btn primary" type="button" disabled>
+        <span class="btn-spinner"></span><span>Downloading assets…</span>
+      </button>
+      <button class="btn ghost" data-action="skip-assets" type="button" ${busySkipAssets ? 'disabled' : ''}>
+        ${busySkipAssets ? '<span class="btn-spinner"></span><span>Skipping…</span>' : 'Skip'}
       </button>`;
   } else {
     actions = `
@@ -1391,7 +1426,7 @@ function renderDetail() {
     ? game.authors.map((a) => String(a).trim()).filter(Boolean).join(', ')
     : '';
   const detailRows = madeBy ? [['Made by', madeBy]] : [];
-  if (installed) {
+  if (showInstalled) {
     detailRows.push(['Installed', formatDate(installed.installed_at)]);
     detailRows.push([
       'Last played',
@@ -1459,7 +1494,7 @@ function updateInstallProgressUI() {
   if (!panel) return;
   const id = state.selectedId;
   const game = findGame(id) || findInstalled(id);
-  const p = state.installProgress[id] || null;
+  const p = state.installProgress[id] || state.assetProgress[id] || null;
   const show = Boolean(state.installing[id]) || Boolean(p);
   panel.classList.toggle('hidden', !show);
   if (!show || !p) return;
@@ -1468,16 +1503,19 @@ function updateInstallProgressUI() {
   const bar = document.getElementById('install-progress-bar');
   const fill = document.getElementById('install-progress-fill');
   if (!label || !detail || !bar || !fill) return;
+  const isAssets = p.kind === 'assets';
   label.textContent = progressLabel(p, game);
   const pct = progressPercent(p);
   if (pct == null) {
     bar.classList.add('indeterminate');
     fill.style.width = '';
-    detail.textContent = p.stage === 'downloading' ? formatBytes(p.downloaded) : '';
+    detail.textContent = isAssets ? '' : p.stage === 'downloading' ? formatBytes(p.downloaded) : '';
   } else {
     bar.classList.remove('indeterminate');
     fill.style.width = `${pct}%`;
-    detail.textContent = `${pct}% · ${formatBytes(p.downloaded)} / ${formatBytes(p.total)}`;
+    detail.textContent = isAssets
+      ? `${pct}%`
+      : `${pct}% · ${formatBytes(p.downloaded)} / ${formatBytes(p.total)}`;
   }
 }
 
@@ -2179,6 +2217,36 @@ async function closeGame(id) {
   }
 }
 
+async function skipAssetDownload(gameId) {
+  if (!gameId || state.skippingAssets[gameId]) return;
+  state.skippingAssets[gameId] = true;
+  render();
+  try {
+    const skipped = await invoke('skip_asset_download', { gameId });
+    if (!skipped) {
+      // The prefetch had already stopped or finished: clear any stale UI.
+      delete state.assetProgress[gameId];
+      delete state.skippingAssets[gameId];
+      const taskId = `assets:${gameId}`;
+      if (state.downloads[taskId]) failDownloadTask(taskId, 'Asset download skipped');
+      render();
+      return;
+    }
+    // The backend's `assets` error event clears the task; clear the button
+    // state anyway if that event never arrives.
+    setTimeout(() => {
+      if (state.skippingAssets[gameId]) {
+        delete state.skippingAssets[gameId];
+        render();
+      }
+    }, 8000);
+  } catch (error) {
+    delete state.skippingAssets[gameId];
+    toast(prettyError(error), 'error', 6000);
+    render();
+  }
+}
+
 async function uninstallGame(id) {
   const game = findGame(id) || findInstalled(id);
   const name = game ? game.name : 'this game';
@@ -2389,6 +2457,21 @@ function updateUpdateProgressUI() {
 async function handleProgress(p) {
   if (!p) return;
   trackDownloadProgress(p);
+  if (p.kind === 'assets' && p.game_id) {
+    const wasActive = Boolean(state.assetProgress[p.game_id]);
+    if (p.stage === 'done' || p.stage === 'error') {
+      delete state.assetProgress[p.game_id];
+      delete state.skippingAssets[p.game_id];
+    } else if (p.stage === 'starting' || p.stage === 'downloading') {
+      state.assetProgress[p.game_id] = p;
+    }
+    const active = Boolean(state.assetProgress[p.game_id]);
+    if (state.view === 'detail' && state.selectedId === p.game_id) {
+      if (wasActive !== active || p.stage === 'starting') renderDetail();
+      else updateInstallProgressUI();
+    }
+    return;
+  }
   if (p.kind === 'install' && p.game_id) {
     if (p.stage === 'warning') {
       if (p.message) toast(p.message, 'info', 5000);
@@ -2471,6 +2554,11 @@ function bindEvents() {
       clearDownloadHistory();
       return;
     }
+    const skipBtn = event.target.closest('[data-skip-assets]');
+    if (skipBtn) {
+      if (!skipBtn.disabled) skipAssetDownload(skipBtn.dataset.skipAssets);
+      return;
+    }
     const dismissBtn = event.target.closest('[data-dismiss-download]');
     if (dismissBtn) dismissDownloadHistory(dismissBtn.dataset.dismissDownload);
   });
@@ -2484,6 +2572,7 @@ function bindEvents() {
     if (action === 'install' || action === 'repair') installGame(id);
     else if (action === 'play') launchGame(id);
     else if (action === 'close') closeGame(id);
+    else if (action === 'skip-assets') skipAssetDownload(id);
     else if (action === 'uninstall') uninstallGame(id);
   });
 

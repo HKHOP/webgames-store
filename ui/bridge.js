@@ -114,6 +114,8 @@
           return Promise.resolve({ games: [], sources: [], offline: false, fetched_at: 0 });
         case 'clear_caches':
           return Promise.resolve({ bytes_freed: 0 });
+        case 'skip_asset_download':
+          return Promise.resolve(false);
         default:
           return Promise.reject(new Error(`${command} is not available in a browser`));
       }

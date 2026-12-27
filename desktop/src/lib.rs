@@ -1,5 +1,6 @@
 mod adblock;
 mod asset_prefetch;
+mod background;
 mod catalog;
 mod commands;
 mod discord;
@@ -49,19 +50,27 @@ pub fn run() {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     integration::register_cli();
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    updater::cleanup_updates();
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     if let Some(game_id) = parse_launch_arg(&args) {
+        updater::cleanup_updates();
         if let Err(err) = launcher::launch_installed_game_cli(&game_id) {
             util::log_launch_error(&game_id, &err);
         }
         return;
     }
+    // A normal launch while the store is hidden in the background (downloads
+    // still running) just asks the existing instance to show its window.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        if !background::claim_or_notify() {
+            return;
+        }
+        updater::cleanup_updates();
+    }
 
     #[cfg(target_os = "linux")]
     launcher::apply_store_gpu_env();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .setup(|app| {
             // Android has no usable HOME/XDG directories for apps, so take the
             // data directory from Tauri's path resolver once at startup.
@@ -72,7 +81,7 @@ pub fn run() {
                     util::set_android_data_dir(dir);
                 }
             }
-            let _ = app;
+            background::install(app.handle());
             Ok(())
         })
         .manage(AppState {
@@ -92,6 +101,7 @@ pub fn run() {
             commands::close_game_view,
             commands::running_games,
             commands::close_game,
+            commands::skip_asset_download,
             commands::get_runtime_status,
             commands::update_runtimes,
             commands::remove_runtime_version,
@@ -104,7 +114,15 @@ pub fn run() {
             commands::get_platform,
             commands::check_for_update,
             commands::install_update,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running WebGames Store");
+        ]);
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let builder = builder.on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            background::handle_close_requested(window, api);
+        }
+    });
+    let app = builder
+        .build(tauri::generate_context!())
+        .expect("error while building WebGames Store");
+    app.run(|app, event| background::handle_run_event(app, event));
 }
