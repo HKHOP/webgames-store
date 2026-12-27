@@ -30,6 +30,11 @@
       if (ok) entry.resolve(payload);
       else entry.reject(new Error(payload || 'Command failed'));
     };
+    const eventListeners = new Map();
+    window.__wgsEvent = (name, payload) => {
+      const handlers = eventListeners.get(name);
+      if (handlers) handlers.forEach((handler) => handler({ payload }));
+    };
     window.WGS = {
       invoke(command, args = {}) {
         return new Promise((resolve, reject) => {
@@ -38,15 +43,30 @@
           window.webkit.messageHandlers.wgs.postMessage({ id, command, args: args || {} });
         });
       },
-      listen: async () => () => {},
+      listen: async (event, handler) => {
+        if (!eventListeners.has(event)) eventListeners.set(event, new Set());
+        eventListeners.get(event).add(handler);
+        return () => {
+          const handlers = eventListeners.get(event);
+          if (handlers) handlers.delete(handler);
+        };
+      },
       shell: 'ios',
     };
     return;
   }
 
   // Android: synchronous @JavascriptInterface call returning a JSON envelope
-  // { ok: true, value: ... } or { ok: false, error: "..." }.
+  // { ok: true, value: ... } or { ok: false, error: "..." }. Backend progress
+  // (extension downloads, APK updates) is pushed by the Kotlin side calling
+  // window.__wgsProgress(payload).
   if (window.WGSAndroid) {
+    const listeners = new Map();
+    window.__wgsEvent = (name, payload) => {
+      const handlers = listeners.get(name);
+      if (handlers) handlers.forEach((handler) => handler({ payload }));
+    };
+    window.__wgsProgress = (payload) => window.__wgsEvent('store-progress', payload);
     window.WGS = {
       invoke(command, args = {}) {
         try {
@@ -57,7 +77,14 @@
           return Promise.reject(error instanceof Error ? error : new Error(String(error)));
         }
       },
-      listen: async () => () => {},
+      listen: async (event, handler) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event).add(handler);
+        return () => {
+          const handlers = listeners.get(event);
+          if (handlers) handlers.delete(handler);
+        };
+      },
       shell: 'android',
     };
     return;
@@ -72,7 +99,11 @@
         case 'get_app_version':
           return Promise.resolve('web');
         case 'get_app_settings':
-          return Promise.resolve({ dedicated_graphics: false, hybrid_graphics: false });
+          return Promise.resolve({
+            dedicated_graphics: false,
+            hybrid_graphics: false,
+            play_without_asset_download: false,
+          });
         case 'get_catalog_sources':
         case 'list_installed':
         case 'running_games':

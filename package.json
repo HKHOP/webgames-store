@@ -1,7 +1,7 @@
 {
   "name": "webgames-store",
   "private": true,
-  "version": "0.1.23",
+  "version": "0.1.24",
   "license": "MIT",
   "scripts": {
     "tauri": "tauri",

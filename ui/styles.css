@@ -1537,6 +1537,8 @@ button {
 /* ------------------------------ Settings ----------------------------- */
 
 .settings {
+  width: 100%;
+  min-width: 0;
   max-width: 1000px;
   margin: 8px auto 0;
 }
@@ -1578,6 +1580,13 @@ button {
 
 .panel.wide {
   grid-column: 1 / -1;
+}
+
+/* Grid items default to min-width:auto, so a panel's min-content (long
+   URLs, version strings) can force its track wider than the screen —
+   on phones that pushed Settings past the right edge. */
+.settings-grid > .panel {
+  min-width: 0;
 }
 
 .panel h3 {
@@ -1700,6 +1709,7 @@ button {
 .runtime-row-sub {
   font-size: 11.5px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .runtime-row-size {
@@ -2056,7 +2066,9 @@ button {
   }
 
   .settings-grid {
-    grid-template-columns: 1fr;
+    /* minmax(0, …), not plain 1fr: a bare 1fr track is floored by its
+       items' min-content and overflows narrow screens. */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .downloads-current {
@@ -2090,6 +2102,18 @@ button {
     align-items: flex-start;
   }
 
+  .main {
+    padding: 0 14px 40px;
+  }
+
+  .panel {
+    padding: 16px 14px;
+  }
+
+  .settings-grid {
+    gap: 12px;
+  }
+
   .downloads-header {
     flex-direction: column;
     align-items: flex-start;
@@ -2108,6 +2132,10 @@ body.mobile-platform #forced-banner,
 body.mobile-platform .storage-panel,
 body.mobile-platform .runtime-panel,
 body.mobile-platform .updater-panel { display: none !important; }
+
+/* Android self-updates through its APK updater, so its panel stays
+   visible (iOS sideloads have no in-app updater). */
+body.android-platform .updater-panel { display: block !important; }
 
 /* Mobile: keep the sidebar (and its refresh button) and the main column clear
    of the notch, status bar and home indicator / gesture bar. */

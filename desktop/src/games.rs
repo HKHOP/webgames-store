@@ -13,6 +13,10 @@ pub struct InstalledGame {
     pub installed_at: u64,
     #[serde(default)]
     pub last_launched_at: Option<u64>,
+    /// Derived from the game's `assets-prefetched.json` marker at load
+    /// time (never trusted from the saved record).
+    #[serde(default)]
+    pub assets_prefetched: bool,
 }
 
 pub fn installed_games() -> Result<Vec<InstalledGame>, String> {
@@ -27,7 +31,9 @@ pub fn installed_games() -> Result<Vec<InstalledGame>, String> {
         let Ok(text) = fs::read_to_string(&meta_path) else {
             continue;
         };
-        if let Ok(game) = serde_json::from_str::<InstalledGame>(&text) {
+        if let Ok(mut game) = serde_json::from_str::<InstalledGame>(&text) {
+            game.assets_prefetched =
+                crate::asset_prefetch::is_prefetched(&entry.path(), &game.entry.url);
             games.push(game);
         }
     }
@@ -299,6 +305,7 @@ mod tests {
             embed_ignore_x_frame: false,
             focus_iframe: false,
             extensions: Vec::new(),
+            prefetch_assets: false,
         };
         let mut game = InstalledGame {
             entry: entry.clone(),
@@ -306,6 +313,7 @@ mod tests {
             runtime_version: "1.0".to_string(),
             installed_at: 42,
             last_launched_at: Some(99),
+            assets_prefetched: false,
         };
         assert!(!apply_catalog_entry(&mut game, &entry));
 

@@ -289,6 +289,7 @@ mod tests {
             embed_ignore_x_frame: false,
             focus_iframe: false,
             extensions: Vec::new(),
+            prefetch_assets: false,
         }
     }
 

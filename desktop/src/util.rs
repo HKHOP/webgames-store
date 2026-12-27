@@ -66,6 +66,12 @@ pub struct AppSettings {
     /// On by default; only presented in the UI on hybrid systems.
     #[serde(default = "default_dedicated_graphics")]
     pub dedicated_graphics: bool,
+    /// Open games immediately without first running their background asset
+    /// pre-download (see `asset_prefetch`). Off by default: flagged games
+    /// pre-download once after install, and a launch waits for a pending
+    /// pre-download to finish first.
+    #[serde(default)]
+    pub play_without_asset_download: bool,
 }
 
 fn default_dedicated_graphics() -> bool {
@@ -76,6 +82,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             dedicated_graphics: true,
+            play_without_asset_download: false,
         }
     }
 }

@@ -204,7 +204,7 @@ fn escape_html(input: &str) -> String {
     out
 }
 
-fn build_embed_html(entry: &GameEntry) -> String {
+pub(crate) fn build_embed_html(entry: &GameEntry) -> String {
     let title = escape_html(&entry.name);
     let src = escape_html(&entry.url);
     let mut attrs = String::new();
@@ -288,7 +288,7 @@ Connection: close\r\n\
     let _ = stream.flush();
 }
 
-fn start_embed_server(id: &str, html: String) -> Result<u16, String> {
+pub(crate) fn start_embed_server(id: &str, html: String) -> Result<u16, String> {
     let preferred = util::embed_port(id);
     let listener = TcpListener::bind(("127.0.0.1", preferred))
         .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
@@ -457,6 +457,9 @@ fn spawn_launch_host(id: &str) -> Result<(), String> {
     let exe = integration::self_command_path()?;
     let mut cmd = Command::new(exe);
     cmd.args(["--launch", id]);
+    // The store already waited for (or intentionally skipped) this game's
+    // asset pre-download before spawning the launch host, so don't repeat it.
+    cmd.env("WEBGAMES_SKIP_ASSET_PREFETCH", "1");
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -494,7 +497,7 @@ fn refresh_entry_from_cache(game: &mut games::InstalledGame) {
     }
 }
 
-fn runtime_paths(game: &games::InstalledGame) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn runtime_paths(game: &games::InstalledGame) -> Result<(PathBuf, PathBuf), String> {
     let dir = games::game_dir(game)?;
     Ok((dir.join("runtime"), dir.join("profile")))
 }
@@ -548,6 +551,11 @@ pub fn launch_installed_game_cli(id: &str) -> Result<(), String> {
         return Err(format!("Game '{id}' is not installed."));
     };
     refresh_entry_from_cache(&mut game);
+    // Shortcuts and CLI launches prepare assets here; a launch host spawned
+    // by the store window sets this env var because the store already did.
+    if std::env::var_os("WEBGAMES_SKIP_ASSET_PREFETCH").is_none() {
+        crate::asset_prefetch::prepare_cli_launch(&game);
+    }
     launch_game_inner(&game)
 }
 
@@ -752,7 +760,7 @@ fn launch_game_inner(game: &games::InstalledGame) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn initialize_windows_profile(exe: &Path, profile: &Path, id: &str) {
+pub(crate) fn initialize_windows_profile(exe: &Path, profile: &Path, id: &str) {
     // A fresh Chrome for Testing profile can show its first app window before
     // Chromium has finished initializing the profile. That leaves a blank
     // window on the first Windows launch; the next launch works after Local
@@ -828,6 +836,7 @@ mod tests {
             embed_ignore_x_frame: true,
             focus_iframe: false,
             extensions: Vec::new(),
+            prefetch_assets: false,
         };
         let html = build_embed_html(&entry);
         assert!(html.contains("src=\"https://wasmarcade.com/gta-5?a=1\""));

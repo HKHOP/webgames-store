@@ -1,4 +1,5 @@
 mod adblock;
+mod asset_prefetch;
 mod catalog;
 mod commands;
 mod discord;
@@ -98,6 +99,7 @@ pub fn run() {
             commands::clear_caches,
             commands::get_app_settings,
             commands::set_dedicated_graphics,
+            commands::set_play_without_asset_download,
             commands::get_app_version,
             commands::get_platform,
             commands::check_for_update,

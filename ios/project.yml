@@ -14,12 +14,14 @@ targets:
       - path: ../ui
         type: folder
         buildPhase: resources
+    resources:
+      - path: Assets.xcassets
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: WebGames Store
-        CFBundleShortVersionString: "0.1.23"
-        CFBundleVersion: "123"
+        CFBundleShortVersionString: "0.1.24"
+        CFBundleVersion: "124"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -35,10 +37,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hkhop.webgamesstore
-        MARKETING_VERSION: "0.1.23"
-        CURRENT_PROJECT_VERSION: "123"
+        MARKETING_VERSION: "0.1.24"
+        CURRENT_PROJECT_VERSION: "124"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""

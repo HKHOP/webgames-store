@@ -147,18 +147,27 @@ fn matching_pids(runtime_dir: &Path, profile: &Path) -> Vec<u32> {
         .collect()
 }
 
+const PREFETCH_FLAG: &str = "--webgames-store-asset-prefetch";
+
+fn is_asset_prefetch(process: &ProcessInfo) -> bool {
+    process.cmd.iter().any(|arg| arg == PREFETCH_FLAG)
+}
+
 /// Return the ids of installed games with a Chromium process running from
-/// their own runtime folder or profile.
+/// their own runtime folder or profile. Headless asset-prefetch runs are
+/// internal background work, not a game window, so they are not reported
+/// as a running game (the store keeps Play available; launching waits for
+/// the prefetch instead).
 pub fn running_ids(targets: &[(String, PathBuf, PathBuf)]) -> Vec<String> {
     let processes = list_processes();
     let mut running = Vec::new();
     for (id, runtime_dir, profile) in targets {
         let runtime_dir = normalize_path(runtime_dir);
         let profile = normalize_path(profile);
-        if processes
-            .iter()
-            .any(|process| process_matches(process, &runtime_dir, &profile))
-        {
+        if processes.iter().any(|process| {
+            !is_asset_prefetch(process)
+                && process_matches(process, &runtime_dir, &profile)
+        }) {
             running.push(id.clone());
         }
     }
@@ -275,6 +284,20 @@ mod tests {
             exe: exe.map(PathBuf::from),
             cmd: cmd.iter().map(|arg| arg.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn prefetch_flag_is_recognised() {
+        assert!(is_asset_prefetch(&info(
+            20,
+            Some("/home/test/.local/share/webgames-store/games/Game One/runtime/chrome-linux64/chrome"),
+            &["chrome", PREFETCH_FLAG]
+        )));
+        assert!(!is_asset_prefetch(&info(
+            21,
+            Some("/home/test/.local/share/webgames-store/games/Game One/runtime/chrome-linux64/chrome"),
+            &["chrome"]
+        )));
     }
 
     #[test]

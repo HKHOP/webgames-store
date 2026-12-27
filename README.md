@@ -35,7 +35,8 @@ Games are listed in [`catalog.json`](catalog.json) in this repository. The catal
   - Linux: `~/.local/share/webgames-store/games/<Game Name>/`
 - **Shared Chrome for Testing runtime:** downloaded once into a shared cache (`<data>/runtime/<version>/`) and hard-linked into each game folder, so games are self-contained while sharing disk space.
 - **Runtime updates:** the store checks for a newer stable Chromium on startup and from Settings → “Check & update”, relinks games that are behind, and removes cached versions no game uses. Cache size is shown in Settings, unused runtimes can be cleaned there, and **Clear cache** wipes the catalog cache, link-preview cache, downloaded extension archives, and downloaded update installers — all re-downloadable — without touching installed games, runtimes in use, settings, or catalog sources.
-- **Downloads page:** a Steam-style download manager with live percentage, bytes, speed, ETA, a 30-second speed graph, and completed/failed history for game installs, runtime downloads, extension downloads, and store updates.
+- **Background asset pre-download:** games flagged `"prefetch_assets": true` in the catalog (Unity-style loaders that download their data behind a loading screen) run once in headless Chromium after install, saving the game files into the game's profile cache so the first real launch opens straight into the game. Progress appears in Downloads (a percentage when the game's loading screen exposes one, otherwise an indeterminate “downloading” task); the headless browser closes on completion and a marker records the finished URL. A launch waits for a pending pre-download, but a failed attempt never blocks it — the game then downloads on first open, and a 7-day failure marker avoids retrying every launch. Settings → Downloads has “Play game anyway without background asset download” (off by default) to open flagged games immediately instead. Desktop only (not Android/iOS).
+- **Downloads page:** a Steam-style download manager with live percentage, bytes, speed, ETA, a 30-second speed graph, and completed/failed history for game installs, background asset downloads, runtime downloads, extension downloads, and store updates.
 
 ### Extensions and ad blocking
 
@@ -64,7 +65,7 @@ Games are listed in [`catalog.json`](catalog.json) in this repository. The catal
 ### Updates
 
 - **Store self-update:** Settings checks GitHub releases (also quietly on startup). On Linux the new AppImage is downloaded, the old process exits, and the new copy takes over; on Windows the NSIS installer runs silently and reopens the app.
-- **Forced updates:** if a release title contains “forced” or its notes contain `[forced]`, `forced-update`, or `<!-- forced-update`, the store locks installs/repairs/runtime downloads behind an “Update now / Later” popup and a persistent banner (Play and Uninstall stay available) until the user updates. To force an update, put `<!-- forced-update -->` in that release's notes.
+- **Forced updates:** if a release title contains “forced” or its notes contain `[forced]`, `forced-update`, or `<!-- forced-update`, the store locks installs/repairs/runtime downloads behind an “Update now / Later” popup and a persistent banner (Play and Uninstall stay available) until the user updates. Any forced release newer than the installed version keeps the update forced even after a later non-forced release becomes the latest one, so it cannot be skipped by updating straight to that newer release. To force an update, put `<!-- forced-update -->` in that release's notes.
 
 ## Install
 
@@ -152,6 +153,7 @@ Edit `catalog.json` in the repository root. Each entry needs a unique `id`, a no
 | `embed_referrer_policy` | no | Optional `referrerpolicy` attribute value for embedded games |
 | `embed_ignore_x_frame` | no | Defaults to `false`; when `true` (with `embed: true`), loads the Ignore X-Frame-Options extension described above |
 | `focus_iframe` | no | Defaults to `false`; opens the game page directly and loads a small content-script extension that starts the page's game iframe and hides the rest of the site chrome so the iframe fills the window |
+| `prefetch_assets` | no | Defaults to `false`; when `true` (desktop only), the store pre-downloads the game's loader assets once after install in headless Chromium so the first launch opens without a loading download |
 | `extensions` | no | List of per-game Chrome extensions (`.zip`/`.crx`) belonging only to this game — see below |
 
 Catalog `icon` and `preview` are manual overrides and always win over fetched link-preview metadata.
@@ -182,15 +184,15 @@ The store merges every catalog link configured in Settings (default: this reposi
 
 **Startup:** the cached catalog renders instantly (`load_cached_catalog`), then a background refresh fetches the JSON, caches it, syncs installed games' metadata, and returns — the store updates in place. Link previews for entries whose 7-day cache has expired refresh in a background pass (announced via a `catalog-enriched` event). Only the desktop shells check Chromium and extension updates; the mobile shells skip that check. Opening a game whose preview/icon/description is still missing fetches just that page on demand.
 
-**Install:** on Linux and Windows the Chromium runtime is resolved (latest stable, or the cached copy), extensions the game needs are downloaded and verified, the runtime is hard-linked into the game folder, the icon is downloaded, shortcuts are created, and the game is recorded in its folder's `game.json`. On Android and iOS/iPadOS, installation stores only the catalog entry in `games/<Game>/game.json`; no Chromium runtime or extensions are downloaded, and games that need `extensions` are refused.
+**Install:** on Linux and Windows the Chromium runtime is resolved (latest stable, or the cached copy), extensions the game needs are downloaded and verified, the runtime is hard-linked into the game folder, the icon is downloaded, shortcuts are created, and the game is recorded in its folder's `game.json`. If the catalog entry has `prefetch_assets`, the store then runs the game once in headless Chromium against its profile in the background (tracked in Downloads, desktop only) and writes `assets-prefetched.json` when done; the Settings → Downloads toggle can turn this off. On Android and iOS/iPadOS, installation stores only the catalog entry in `games/<Game>/game.json`; no Chromium runtime or extensions are downloaded, and games that need `extensions` are refused.
 
-**Launch:** Linux and Windows Play/shortcuts run `webgames-store --launch <game-id>`, which starts a separate Chromium process with the game's extensions and profile. On Android and iOS/iPadOS, Play opens the game URL in a native full-screen WebView (`GameView.kt` on Android, a SwiftUI `fullScreenCover` on iOS) layered over the store, with a floating ✕ and zoom disabled; because it is a top-level load, frame-blocking sites work.
+**Launch:** Linux and Windows Play/shortcuts run `webgames-store --launch <game-id>`, which starts a separate Chromium process with the game's extensions and profile. A flagged game whose asset pre-download is still pending waits for it to finish first (unless “Play game anyway without background asset download” is on); a failed pre-download or one for another game never blocks the launch, and the game downloads on first open instead. On Android and iOS/iPadOS, Play opens the game URL in a native full-screen WebView (`GameView.kt` on Android, a SwiftUI `fullScreenCover` on iOS) layered over the store, with a floating ✕ and zoom disabled; because it is a top-level load, frame-blocking sites work.
 
 **Data folder layout** (under the per-OS data dir above):
 
 | Path | Contents |
 | --- | --- |
-| `games/<Game>/` | `game.json`, icon; Linux/Windows also have `profile/`, hard-linked `runtime/`, and optional per-game `extensions/` |
+| `games/<Game>/` | `game.json`, icon; Linux/Windows also have `profile/`, hard-linked `runtime/`, optional per-game `extensions/`, and asset pre-download marker/lock files (`assets-prefetched.json`, `assets-prefetch-failed.json`, `assets-prefetch.lock`) |
 | `runtime/<version>/` | Shared Chrome for Testing cache |
 | `extensions/` | Extracted shared extensions, install markers, and the `.archives/` download cache |
 | `catalog-cache.json` | Last fetched catalog (rendered instantly on startup) |

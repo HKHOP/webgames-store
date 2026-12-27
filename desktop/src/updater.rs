@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
-const RELEASES_API: &str = "https://api.github.com/repos/HKHOP/webgames-store/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/HKHOP/webgames-store/releases?per_page=100";
 const RELEASES_LATEST_PAGE: &str = "https://github.com/HKHOP/webgames-store/releases/latest";
+const RELEASES_ATOM: &str = "https://github.com/HKHOP/webgames-store/releases.atom";
 const REPO: &str = "HKHOP/webgames-store";
 
 #[derive(Deserialize)]
@@ -19,6 +20,10 @@ struct Release {
     name: String,
     #[serde(default)]
     body: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
     /// Set by the web fallback when the rendered release page contains a
     /// forced-update marker (the API path uses `name`/`body` instead).
     #[serde(default)]
@@ -112,16 +117,36 @@ fn release_is_forced(name: &str, body: &str) -> bool {
         || notes.contains("<!-- forced")
 }
 
+fn release_version(tag: &str) -> String {
+    tag.trim().trim_start_matches(['v', 'V']).to_string()
+}
+
+fn release_forced(release: &Release) -> bool {
+    release.forced_hint || release_is_forced(&release.name, &release.body)
+}
+
+/// Whether any published release newer than `current` and not newer than
+/// `latest` is marked forced. A skipped forced update stays required even
+/// after a later, non-forced release becomes the latest one, so updating
+/// straight to that new latest still counts as taking the forced update.
+fn forced_release_since(releases: &[Release], current: &str, latest: &str) -> bool {
+    releases.iter().any(|release| {
+        if release.draft || release.prerelease {
+            return false;
+        }
+        let version = release_version(&release.tag_name);
+        !version.is_empty()
+            && runtime::is_newer(&version, current)
+            && !runtime::is_newer(&version, latest)
+            && release_forced(release)
+    })
+}
+
 fn release_to_info(release: Release) -> UpdateInfo {
     let current = current_version().to_string();
-    let latest = release
-        .tag_name
-        .trim()
-        .trim_start_matches(['v', 'V'])
-        .to_string();
+    let latest = release_version(&release.tag_name);
     let available = !latest.is_empty() && runtime::is_newer(&latest, &current);
-    let forced =
-        available && (release.forced_hint || release_is_forced(&release.name, &release.body));
+    let forced = available && release_forced(&release);
     let asset = pick_asset(&release.assets);
     UpdateInfo {
         current_version: current,
@@ -204,11 +229,86 @@ async fn check_api(client: &reqwest::Client) -> Result<UpdateInfo, String> {
         }
         return Err(format!("GitHub returned HTTP {}.", status.as_u16()));
     }
-    let release: Release = response
+    let mut releases: Vec<Release> = response
         .json()
         .await
         .map_err(|e| format!("Invalid GitHub release response: {e}"))?;
-    Ok(release_to_info(release))
+    let Some(index) = releases
+        .iter()
+        .position(|release| !release.draft && !release.prerelease)
+    else {
+        return Err("No releases have been published yet.".to_string());
+    };
+    let latest_release = releases.remove(index);
+    let mut info = release_to_info(latest_release);
+    if info.available && !info.forced {
+        info.forced =
+            forced_release_since(&releases, &info.current_version, &info.latest_version);
+    }
+    Ok(info)
+}
+
+fn xml_unescape(input: &str) -> String {
+    input
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&amp;", "&")
+}
+
+fn atom_entry_title(entry: &str) -> String {
+    let Some(start) = entry.find("<title") else {
+        return String::new();
+    };
+    let Some(open_end) = entry[start..].find('>') else {
+        return String::new();
+    };
+    let content_start = start + open_end + 1;
+    let Some(close) = entry[content_start..].find("</title>") else {
+        return String::new();
+    };
+    xml_unescape(&entry[content_start..content_start + close])
+}
+
+/// Parse GitHub's releases Atom feed into release entries for the web
+/// fallback. The feed carries the most recent releases (with their notes
+/// as escaped HTML), which is enough to see whether a skipped release
+/// between this build and the latest one was marked forced.
+fn parse_releases_atom(xml: &str) -> Vec<Release> {
+    let mut releases = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<entry") {
+        let after = &rest[start..];
+        let end = after
+            .find("</entry>")
+            .map(|index| index + "</entry>".len())
+            .unwrap_or(after.len());
+        let entry = &after[..end];
+        rest = &after[end..];
+        let tag = entry
+            .split("/releases/tag/")
+            .nth(1)
+            .and_then(|tail| tail.split(['"', '\'', '<', '>', '?', '#', '/']).next())
+            .map(str::trim)
+            .unwrap_or("");
+        if tag.is_empty() {
+            continue;
+        }
+        releases.push(Release {
+            tag_name: tag.to_string(),
+            name: atom_entry_title(entry),
+            body: xml_unescape(entry),
+            draft: false,
+            prerelease: false,
+            forced_hint: false,
+            published_at: String::new(),
+            html_url: String::new(),
+            assets: Vec::new(),
+        });
+    }
+    releases
 }
 
 /// Fall back to GitHub's regular release pages (not the rate-limited REST
@@ -261,13 +361,35 @@ async fn check_web(client: &reqwest::Client) -> Result<UpdateInfo, String> {
     let release = Release {
         tag_name: tag.clone(),
         name: String::new(),
-        forced_hint,
         body: String::new(),
+        draft: false,
+        prerelease: false,
+        forced_hint,
         published_at: String::new(),
         html_url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
         assets,
     };
-    Ok(release_to_info(release))
+    let mut info = release_to_info(release);
+    if info.available && !info.forced {
+        if let Ok(resp) = client
+            .get(RELEASES_ATOM)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(xml) = resp.text().await {
+                    let releases = parse_releases_atom(&xml);
+                    info.forced = forced_release_since(
+                        &releases,
+                        &info.current_version,
+                        &info.latest_version,
+                    );
+                }
+            }
+        }
+    }
+    Ok(info)
 }
 
 /// Ask GitHub for the latest published release and compare it with this build.
@@ -710,5 +832,49 @@ mod tests {
         } else if cfg!(target_os = "linux") {
             assert!(picked.name.ends_with(".AppImage"));
         }
+    }
+
+    #[test]
+    fn skipped_forced_release_stays_forced_after_a_newer_normal_release() {
+        let releases: Vec<Release> = serde_json::from_value(serde_json::json!([
+            {"tag_name": "v0.1.24", "name": "Regular update", "body": "fixes"},
+            {"tag_name": "v0.1.23", "name": "Forced update", "body": "<!-- forced-update -->"}
+        ]))
+        .unwrap();
+        // On 0.1.22, updating to 0.1.24 still crosses forced 0.1.23.
+        assert!(forced_release_since(&releases, "0.1.22", "0.1.24"));
+        // Already on 0.1.23: the forced release is not newer than current.
+        assert!(!forced_release_since(&releases, "0.1.23", "0.1.24"));
+        // Already past it.
+        assert!(!forced_release_since(&releases, "0.1.24", "0.1.24"));
+        // Prereleases and drafts never force an update.
+        let ignored: Vec<Release> = serde_json::from_value(serde_json::json!([
+            {"tag_name": "v0.1.25", "prerelease": true, "body": "[forced]"},
+            {"tag_name": "v0.1.24", "draft": true, "body": "[forced]"}
+        ]))
+        .unwrap();
+        assert!(!forced_release_since(&ignored, "0.1.22", "0.1.24"));
+    }
+
+    #[test]
+    fn parses_forced_release_from_atom_feed() {
+        let xml = r#"<feed>
+            <entry>
+                <title>Regular update</title>
+                <link rel="alternate" href="https://github.com/HKHOP/webgames-store/releases/tag/v0.1.24"/>
+                <content type="html">&lt;p&gt;Bug fixes&lt;/p&gt;</content>
+            </entry>
+            <entry>
+                <title>Important update</title>
+                <link rel="alternate" href="https://github.com/HKHOP/webgames-store/releases/tag/v0.1.23"/>
+                <content type="html">&lt;!-- forced-update --&gt;</content>
+            </entry>
+        </feed>"#;
+        let releases = parse_releases_atom(xml);
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].tag_name, "v0.1.24");
+        assert!(!release_forced(&releases[0]));
+        assert!(release_forced(&releases[1]));
+        assert!(forced_release_since(&releases, "0.1.22", "0.1.24"));
     }
 }

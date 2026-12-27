@@ -119,6 +119,12 @@ pub struct GameEntry {
     /// downloaded at launch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<GameExtension>,
+    /// When true, the game downloads its assets behind a loading screen on
+    /// first load (Unity-style loaders). After install, the store runs the
+    /// game once in headless Chromium so those assets land in the game's
+    /// profile cache in the background; see `asset_prefetch`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prefetch_assets: bool,
 }
 
 /// A per-game Chrome extension archive (`.zip` or `.crx`) referenced from the
@@ -176,6 +182,10 @@ fn valid_sha256(value: &str) -> bool {
 
 fn default_block_ads() -> bool {
     true
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -558,6 +568,7 @@ mod tests {
             embed_ignore_x_frame: false,
             focus_iframe: false,
             extensions: Vec::new(),
+            prefetch_assets: false,
         }
     }
 
@@ -641,6 +652,7 @@ mod tests {
             embed_ignore_x_frame: false,
             focus_iframe: false,
             extensions: Vec::new(),
+            prefetch_assets: false,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -664,6 +676,7 @@ mod tests {
             embed_ignore_x_frame: true,
             focus_iframe: true,
             extensions: Vec::new(),
+            prefetch_assets: false,
         };
         assert!(validate_catalog(&catalog_with(entry)).is_ok());
     }
@@ -706,6 +719,7 @@ mod tests {
             embed_ignore_x_frame: false,
             focus_iframe: false,
             extensions: Vec::new(),
+            prefetch_assets: false,
         };
         assert!(validate_catalog(&catalog_with(entry.clone())).is_err());
         entry.icon = String::new();

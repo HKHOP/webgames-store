@@ -42,7 +42,7 @@ const state = {
   running: new Set(),
   runtimeStatus: null,
   platform: 'desktop',
-  appSettings: { dedicatedGraphics: true, hybridGraphics: false },
+  appSettings: { dedicatedGraphics: true, hybridGraphics: false, playWithoutAssetDownload: false },
   runtimeBusy: false,
   runtimeProgress: null,
   appVersion: '',
@@ -140,16 +140,23 @@ function hostnameOf(url) {
   }
 }
 
-// iOS/iPadOS opens games in a native full-screen WKWebView; Android runs the
-// game in an in-app WebView frame overlay. Both use the system webview
-// instead of the bundled Chromium runtime.
+// iOS/iPadOS opens games in a native full-screen WKWebView. Android runs
+// each installed game as its own app task (plus a home-screen shortcut) in
+// the system Chromium WebView, with catalog extensions injected. Only
+// desktop uses the downloadable Chromium runtime.
 function isMobilePlatform() {
   return state.platform === 'ios' || state.platform === 'android';
 }
 
+// Extensions and the runtime status/update check work everywhere except
+// iOS, whose WebKit has no extension support at all.
+function supportsExtensions() {
+  return state.platform !== 'ios';
+}
+
 function mobileOpenModeLabel() {
   if (state.platform === 'ios') return 'WKWebView full-screen view';
-  if (state.platform === 'android') return 'Android WebView in-app view';
+  if (state.platform === 'android') return 'Own Android app (bundled Chromium)';
   return null;
 }
 
@@ -255,6 +262,7 @@ function downloadKindLabel(kind) {
   if (kind === 'runtime') return 'Chromium runtime';
   if (kind === 'update') return 'Store update';
   if (kind === 'extension') return 'Extension';
+  if (kind === 'assets') return 'Asset download';
   return 'Game install';
 }
 
@@ -307,6 +315,7 @@ function taskIdForProgress(p) {
   // version is the extension slug/id; include the game so per-game
   // extensions with the same id on different games (or several extensions
   // on one game) track as separate downloads.
+  if (p.kind === 'assets' && p.game_id) return `assets:${p.game_id}`;
   if (p.kind === 'extension') return `extension:${p.game_id || ''}:${p.version || 'extension'}`;
   return `${p.kind || 'task'}:${p.game_id || p.version || 'current'}`;
 }
@@ -352,6 +361,21 @@ function ensureDownloadTask(p, taskId) {
       version: version || null,
       title: version ? `WebGames Store ${version}` : 'WebGames Store',
       subtitle: 'Store update',
+      stage: p.stage || 'starting',
+      message: p.message || '',
+      downloaded: p.downloaded || 0,
+      total: p.total || null,
+    });
+  }
+  if (p.kind === 'assets' && p.game_id) {
+    const game = findGame(p.game_id) || findInstalled(p.game_id);
+    return beginDownloadTask({
+      id: taskId,
+      kind: 'assets',
+      gameId: p.game_id,
+      title: game?.name || p.game_id,
+      subtitle: 'Background asset download',
+      icon: gameIconUrl(game),
       stage: p.stage || 'starting',
       message: p.message || '',
       downloaded: p.downloaded || 0,
@@ -413,6 +437,22 @@ function updateTaskSpeed(task, now) {
 
 function setDownloadingProgress(task, p, now) {
   const downloaded = Math.max(0, Number(p.downloaded) || 0);
+  if (task.kind === 'assets') {
+    // Assets progress is either a 0-100 percentage from the game's own
+    // loading screen (total = 100) or indeterminate. It is not a byte
+    // download measured by the store, so don't derive a byte speed from it.
+    task.stage = 'downloading';
+    task.downloaded = downloaded;
+    task.total = p.total || null;
+    task.message = p.message || task.message;
+    task.version = p.version || task.version;
+    task.updatedAt = now;
+    task.lastProgressAt = now;
+    task.lastDownloaded = downloaded;
+    task.speed = 0;
+    task.byteSamples = [];
+    return;
+  }
   const total = p.total || task.total || null;
   if (
     task.stage !== 'downloading' ||
@@ -447,6 +487,10 @@ function downloadPercent(task) {
 }
 
 function downloadBytesText(task) {
+  if (task.kind === 'assets') {
+    const pct = downloadPercent(task);
+    return pct == null ? 'In progress' : `${pct}%`;
+  }
   if (task.total) return `${formatBytes(task.downloaded)} / ${formatBytes(task.total)}`;
   if (task.downloaded) return formatBytes(task.downloaded);
   return '—';
@@ -487,7 +531,7 @@ function completeDownloadTask(taskId, finalMessage) {
     subtitle: task.subtitle || downloadKindLabel(task.kind),
     version: task.version,
     status: 'completed',
-    size: task.total || task.downloaded || 0,
+    size: task.kind === 'assets' ? 0 : task.total || task.downloaded || 0,
     completedAt: now,
     message: finalMessage || task.message || 'Completed',
     icon: task.icon || '',
@@ -509,7 +553,7 @@ function failDownloadTask(taskId, message) {
     subtitle: task.subtitle || downloadKindLabel(task.kind),
     version: task.version,
     status: 'error',
-    size: task.total || task.downloaded || 0,
+    size: task.kind === 'assets' ? 0 : task.total || task.downloaded || 0,
     completedAt: now,
     message: message || 'Download failed',
     icon: task.icon || '',
@@ -537,7 +581,7 @@ function trackDownloadProgress(p) {
   const task = ensureDownloadTask(p, taskId);
   task.updatedAt = now;
   if (p.version) task.version = p.version;
-  if (p.kind === 'install' && task.gameId) {
+  if ((p.kind === 'install' || p.kind === 'assets') && task.gameId) {
     const game = findGame(task.gameId) || findInstalled(task.gameId);
     if (game) {
       if (task.title === task.gameId) task.title = game.name;
@@ -637,6 +681,8 @@ function renderDownloads() {
     (sum, task) => sum + (task.stage === 'downloading' ? Number(task.speed) || 0 : 0),
     0
   );
+  const hasSpeedTask = active.some((task) => task.kind !== 'assets');
+  const totalSpeedText = active.length && !hasSpeedTask ? '—' : formatSpeed(totalSpeed);
 
   const primaryHtml = primary
     ? `<div class="downloads-current" data-dl-id="${attr(primary.id)}">
@@ -683,7 +729,7 @@ function renderDownloads() {
         <div class="downloads-idle-icon">${icons.install}</div>
         <div>
           <h3>No downloads in progress</h3>
-          <p>Game installs, Chromium runtime updates, and store updates will show up here.</p>
+          <p>Game installs, background asset downloads, Chromium runtime updates, and store updates will show up here.</p>
         </div>
       </div>`;
 
@@ -746,11 +792,11 @@ function renderDownloads() {
     <div class="downloads-header">
       <div>
         <h2>Downloads</h2>
-        <p>Game installs, Chromium runtimes, and store updates.</p>
+        <p>Game installs, background asset downloads, Chromium runtimes, and store updates.</p>
       </div>
       <div class="downloads-summary">
         <div class="downloads-summary-item"><span>Active</span><strong id="downloads-active-count">${active.length}</strong></div>
-        <div class="downloads-summary-item"><span>Total speed</span><strong id="downloads-total-speed">${formatSpeed(totalSpeed)}</strong></div>
+        <div class="downloads-summary-item"><span>Total speed</span><strong id="downloads-total-speed">${totalSpeedText}</strong></div>
       </div>
     </div>
     ${primaryHtml}
@@ -767,16 +813,22 @@ function updateDownloadsLiveUI() {
     0
   );
   const totalSpeedEl = document.getElementById('downloads-total-speed');
-  if (totalSpeedEl) totalSpeedEl.textContent = formatSpeed(totalSpeed);
+  if (totalSpeedEl) {
+    const hasSpeedTask = active.some((task) => task.kind !== 'assets');
+    totalSpeedEl.textContent = active.length && !hasSpeedTask ? '—' : formatSpeed(totalSpeed);
+  }
   const activeCountEl = document.getElementById('downloads-active-count');
   if (activeCountEl) activeCountEl.textContent = String(active.length);
   document.querySelectorAll('[data-dl-id]').forEach((row) => {
     const task = state.downloads[row.dataset.dlId];
     if (!task) return;
+    const isAssets = task.kind === 'assets';
     const pct = downloadPercent(task);
     const indeterminate = pct == null;
     const pctEl = row.querySelector('[data-dl-pct]');
-    if (pctEl) pctEl.textContent = indeterminate ? (task.stage === 'downloading' ? '—' : '…') : `${pct}%`;
+    if (pctEl) {
+      pctEl.textContent = indeterminate ? (task.stage === 'downloading' ? '—' : '…') : `${pct}%`;
+    }
     const statusEl = row.querySelector('[data-dl-status]');
     if (statusEl) statusEl.textContent = downloadStatusText(task);
     const bar = row.querySelector('[data-dl-bar]');
@@ -787,24 +839,24 @@ function updateDownloadsLiveUI() {
     if (bytesEl) bytesEl.textContent = downloadBytesText(task);
     const speedEl = row.querySelector('[data-dl-speed]');
     if (speedEl) {
-      speedEl.textContent = task.stage === 'downloading' ? formatSpeed(task.speed) : '—';
+      speedEl.textContent = isAssets ? '—' : task.stage === 'downloading' ? formatSpeed(task.speed) : '—';
     }
     const etaEl = row.querySelector('[data-dl-eta]');
     if (etaEl) {
       const eta = downloadEtaSeconds(task);
-      etaEl.textContent = eta == null ? '—' : eta <= 0 ? 'Finishing…' : formatDuration(eta);
+      etaEl.textContent = isAssets ? '—' : eta == null ? '—' : eta <= 0 ? 'Finishing…' : formatDuration(eta);
     }
     const graphSpeedEl = row.querySelector('[data-dl-graph-speed]');
     if (graphSpeedEl) {
-      graphSpeedEl.textContent = task.stage === 'downloading' ? formatSpeed(task.speed) : '—';
+      graphSpeedEl.textContent = isAssets ? '—' : task.stage === 'downloading' ? formatSpeed(task.speed) : '—';
     }
     const peakEl = row.querySelector('[data-dl-peak]');
     if (peakEl) {
       const peak = Math.max(...(task.graphSamples || [0]), task.speed || 0);
-      peakEl.textContent = formatSpeed(peak);
+      peakEl.textContent = isAssets ? '—' : formatSpeed(peak);
     }
     const graph = row.querySelector('.download-graph');
-    if (graph) drawDownloadGraph(graph, task);
+    if (graph && !isAssets) drawDownloadGraph(graph, task);
   });
 }
 
@@ -1305,7 +1357,7 @@ function renderDetail() {
   const prog = state.installProgress[game.id] || null;
   const showProgress = busyInstall || Boolean(prog);
   const needsExtensions =
-    isMobilePlatform() && Array.isArray(game.extensions) && game.extensions.length > 0;
+    state.platform === 'ios' && Array.isArray(game.extensions) && game.extensions.length > 0;
 
   let actions = '';
   if (installed) {
@@ -1345,16 +1397,16 @@ function renderDetail() {
       'Last played',
       installed.last_launched_at ? formatDate(installed.last_launched_at) : 'Never',
     ]);
-    if (!isMobilePlatform()) detailRows.push(['Chromium', installed.runtime_version || '—']);
+    if (state.platform !== 'ios') detailRows.push(['Chromium', installed.runtime_version || '—']);
     if (installed.folder) detailRows.push(['Folder', installed.folder]);
-  } else if (!isMobilePlatform() && state.runtimeStatus?.latest_version) {
+  } else if (state.platform !== 'ios' && state.runtimeStatus?.latest_version) {
     detailRows.push(['Chromium', state.runtimeStatus.latest_version]);
   }
   if (!isMobilePlatform()) detailRows.push(['Ad blocking', game.block_ads ? 'On' : 'Off']);
   detailRows.push(['Open mode', mobileOpenModeLabel() || (game.embed ? 'Embedded page' : 'Direct page')]);
   if (!isMobilePlatform() && game.embed_ignore_x_frame) detailRows.push(['Ignore X-Frame-Options', 'On']);
   if (!isMobilePlatform() && game.focus_iframe) detailRows.push(['Focus game frame', 'On']);
-  if (!isMobilePlatform() && Array.isArray(game.extensions) && game.extensions.length) {
+  if (supportsExtensions() && Array.isArray(game.extensions) && game.extensions.length) {
     detailRows.push([
       'Extensions',
       game.extensions.map((ext) => ext.name || ext.id).join(', '),
@@ -1475,11 +1527,11 @@ function renderSettings() {
             </div>
             <div class="runtime-row-actions">
               <span class="runtime-row-size">${formatBytes(v.size_bytes)}</span>
-              <button class="btn ghost small" data-remove-runtime="${attr(v.version)}" type="button" ${
+              ${state.platform === 'android' ? '' : `<button class="btn ghost small" data-remove-runtime="${attr(v.version)}" type="button" ${
                 inUse || state.runtimeBusy ? 'disabled' : ''
               } title="${inUse ? 'Uninstall or update the games using this runtime first' : 'Remove this cached runtime'}">
                 ${icons.trash}<span>Remove</span>
-              </button>
+              </button>`}
             </div>
           </div>`;
         })
@@ -1574,6 +1626,15 @@ function renderSettings() {
         </label>
       </div>` : ''}
 
+      ${!isMobilePlatform() ? `<div class="panel">
+        <h3>Downloads</h3>
+        <label class="setting-toggle">
+          <input id="open-without-download-toggle" type="checkbox" ${state.appSettings.playWithoutAssetDownload ? 'checked' : ''} />
+          <span>Play game anyway without background asset download</span>
+        </label>
+        <p class="muted" style="margin:8px 0 0">Games with a loading-screen asset download normally pre-download once after install. Turn this on to open them immediately instead.</p>
+      </div>` : ''}
+
       <div class="panel wide runtime-panel">
         <h3>Chromium runtime</h3>
         <div class="runtime-status-line">${statusTags}</div>
@@ -1583,7 +1644,7 @@ function renderSettings() {
           <button id="check-runtime-btn" class="btn ghost small" type="button" ${state.runtimeBusy ? 'disabled' : ''}>
             ${state.runtimeBusy ? '<span class="btn-spinner"></span><span>Checking…</span>' : `${icons.refresh}<span>Check &amp; update</span>`}
           </button>
-          <button id="clean-runtime-btn" class="btn ghost small" type="button" ${!removable || state.runtimeBusy ? 'disabled' : ''}>
+          <button id="clean-runtime-btn" class="btn ghost small" type="button" ${!removable || state.runtimeBusy || state.platform === 'android' ? 'disabled' : ''} title="${state.platform === 'android' ? 'The bundled Chromium cannot be removed; only the store updates it' : ''}">
             ${icons.clean}<span>Clean unused cache</span>
           </button>
         </div>
@@ -1612,7 +1673,7 @@ function renderSettings() {
             ${icons.refresh}<span>${state.updateChecking ? 'Checking…' : 'Check for updates'}</span>
           </button>
           <button id="install-update-btn" class="btn primary small" type="button" ${canInstallUpdate ? '' : 'disabled'}>
-            ${icons.install}<span>${state.updateBusy ? 'Updating…' : 'Download &amp; restart'}</span>
+            ${icons.install}<span>${state.updateBusy ? 'Updating…' : state.platform === 'android' ? 'Download &amp; install' : 'Download &amp; restart'}</span>
           </button>
         </div>
       </div>
@@ -1650,6 +1711,23 @@ function renderSettings() {
         toast(enabled ? 'Dedicated graphics on' : 'Dedicated graphics off', 'success', 2500);
       } catch (error) {
         dedicatedToggle.checked = !enabled;
+        toast(prettyError(error), 'error');
+      }
+    });
+  }
+  const assetDownloadToggle = document.getElementById('open-without-download-toggle');
+  if (assetDownloadToggle) {
+    assetDownloadToggle.addEventListener('change', async () => {
+      const enabled = assetDownloadToggle.checked;
+      try {
+        applyAppSettings(await invoke('set_play_without_asset_download', { enabled }));
+        toast(
+          enabled ? 'Games will open without waiting for asset downloads' : 'Background asset downloads on',
+          'success',
+          2500
+        );
+      } catch (error) {
+        assetDownloadToggle.checked = !enabled;
         toast(prettyError(error), 'error');
       }
     });
@@ -1895,6 +1973,7 @@ function applyAppSettings(res) {
   state.appSettings = {
     dedicatedGraphics: res.dedicated_graphics !== false,
     hybridGraphics: Boolean(res.hybrid_graphics),
+    playWithoutAssetDownload: Boolean(res.play_without_asset_download),
   };
 }
 
@@ -1907,7 +1986,9 @@ async function fetchAppSettings() {
 }
 
 async function refreshRuntimeStatus() {
-  if (isMobilePlatform()) return;
+  // iOS has no Chromium runtime to report (its stub returns an empty
+  // status); desktop and Android (bundled engine version) both report one.
+  if (state.platform === 'ios') return;
   try {
     state.runtimeStatus = await invoke('get_runtime_status');
   } catch (error) {
@@ -1972,12 +2053,12 @@ async function installGame(id) {
   const repairing = Boolean(findInstalled(id));
   const gameForTask = findGame(id) || findInstalled(id);
   // iOS/iPadOS uses WebKit and has no extension support, so a game that needs
-  // browser extensions cannot be installed there.
-  if (isMobilePlatform() && Array.isArray(gameForTask?.extensions) && gameForTask.extensions.length) {
-    const platformName = state.platform === 'ios' ? 'iOS/iPadOS' : 'Android';
+  // browser extensions cannot be installed there. Android runs catalog
+  // extensions in its bundled Chromium WebView, so they install normally.
+  if (state.platform === 'ios' && Array.isArray(gameForTask?.extensions) && gameForTask.extensions.length) {
     await showInfo(
-      `Not available on ${state.platform === 'ios' ? 'iOS' : 'Android'}`,
-      `${gameForTask.name} needs browser extensions, which ${platformName} does not support, so it cannot be installed on this device.`
+      'Not available on iOS/iPadOS',
+      `${gameForTask.name} needs browser extensions, which iOS/iPadOS does not support, so it cannot be installed on this device.`
     );
     return;
   }
@@ -2062,8 +2143,8 @@ async function launchGame(id) {
       return;
     }
     if (state.platform === 'android') {
-      // Same idea as iOS: a native full-screen WebView over the store.
-      if (gameUrl) await invoke('open_game_view', { url: gameUrl });
+      // launch_game already started the game as its own app task
+      // (GameActivity, with its extensions); the store stays behind it.
       return;
     }
     toast(`Launching ${name}…`, 'success');
@@ -2208,8 +2289,10 @@ async function installUpdate(skipConfirm = false) {
   if (!skipConfirm) {
     const confirmed = await showConfirm(
       `Update to WebGames Store ${info.latest_version}?`,
-      'The update downloads in the background. When it is ready the store restarts on the new version.',
-      'Update & restart'
+      state.platform === 'android'
+        ? 'The APK downloads, then Android opens its installer. Installed games and their extensions carry over.'
+        : 'The update downloads in the background. When it is ready the store restarts on the new version.',
+      state.platform === 'android' ? 'Download & install' : 'Update & restart'
     );
     if (!confirmed) return;
   }
@@ -2239,9 +2322,14 @@ async function installUpdate(skipConfirm = false) {
     if (state.downloads[downloadTaskId]) {
       completeDownloadTask(downloadTaskId, 'Update ready to install');
     }
-    // The backend restarts the app, so this only runs if the process is
-    // still alive while the new one starts.
-    toast('Update ready. Restarting…', 'success', 6000);
+    // Desktop: the backend restarts the app, so this only runs if the
+    // process is still alive while the new one starts. Android: the system
+    // installer has been opened over the store.
+    toast(
+      state.platform === 'android' ? 'Update ready. Confirm the install to finish.' : 'Update ready. Restarting…',
+      'success',
+      6000
+    );
   } catch (error) {
     // Once the new version has been handed off the backend exits, which can
     // close the IPC channel. That is success, not a failure.
@@ -2468,6 +2556,11 @@ async function init() {
     checkForUpdate(true);
     runRuntimeUpdate(true);
     setInterval(refreshRunningGames, 1000);
+  } else if (state.platform === 'android') {
+    // Android self-updates via its APK updater, and its runtime check
+    // refreshes installed games' extensions. iOS sideloads have neither.
+    checkForUpdate(true);
+    runRuntimeUpdate(true);
   }
   setInterval(sampleDownloadSpeeds, 500);
   window.addEventListener('focus', refreshRunningGames);

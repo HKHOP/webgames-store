@@ -564,6 +564,7 @@ pub async fn install_game(
             .map(|g| g.installed_at)
             .unwrap_or_else(util::now_unix),
         last_launched_at: existing.as_ref().and_then(|g| g.last_launched_at),
+        assets_prefetched: false,
     };
     games::save_installed(&installed)?;
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -583,6 +584,19 @@ pub async fn install_game(
                 message: Some(format!("Shortcuts could not be created: {err}")),
             },
         );
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        // Flagged games download their assets once per install in the
+        // background (headless run against the finished profile). A repair
+        // counts as a fresh attempt, so it clears any failed marker first.
+        if entry.prefetch_assets {
+            crate::asset_prefetch::clear_failed_marker(&dir);
+            if !util::load_settings().play_without_asset_download {
+                crate::asset_prefetch::spawn_prefetch(app.clone(), game_id.clone());
+            }
+        }
     }
 
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -624,15 +638,42 @@ pub async fn uninstall_game(state: State<'_, AppState>, game_id: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn launch_game(game_id: String) -> Result<Option<String>, String> {
+pub async fn launch_game(app: AppHandle, game_id: String) -> Result<Option<String>, String> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
+        let _ = &app;
         let game = games::find_installed(&game_id)?
             .ok_or_else(|| format!("Game '{game_id}' is not installed."))?;
         Ok(Some(game.entry.url))
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
+        // A flagged game whose one-time asset download hasn't finished
+        // (install finished before the feature, was interrupted, …) runs
+        // that download first instead of opening half-loaded — unless the
+        // user turned on "open anyway". A failed download never blocks the
+        // launch: the game downloads on this first real open instead.
+        let needs = games::find_installed(&game_id)?
+            .map(|game| {
+                crate::asset_prefetch::needs_prefetch(&game)
+                    && !util::load_settings().play_without_asset_download
+            })
+            .unwrap_or(false);
+        if needs {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let app2 = app.clone();
+            let id2 = game_id.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::asset_prefetch::run_and_emit(&app2, &id2));
+            });
+            match rx.await {
+                Ok(Ok(())) | Ok(Err(_)) => {}
+                Err(err) => util::log_launch_error(
+                    &game_id,
+                    &format!("Asset pre-download task ended unexpectedly: {err}"),
+                ),
+            }
+        }
         launcher::launch_installed_game(&game_id)?;
         Ok(None)
     }
@@ -832,12 +873,15 @@ pub async fn remove_runtime_version(
 pub struct AppSettingsView {
     pub dedicated_graphics: bool,
     pub hybrid_graphics: bool,
+    pub play_without_asset_download: bool,
 }
 
 fn app_settings_view() -> AppSettingsView {
+    let settings = util::load_settings();
     AppSettingsView {
-        dedicated_graphics: util::load_settings().dedicated_graphics,
+        dedicated_graphics: settings.dedicated_graphics,
         hybrid_graphics: launcher::is_hybrid_graphics(),
+        play_without_asset_download: settings.play_without_asset_download,
     }
 }
 
@@ -855,6 +899,14 @@ pub fn set_dedicated_graphics(enabled: bool) -> Result<AppSettingsView, String> 
     // executable. Games are never affected by this setting (Linux store
     // rendering picks it up on next launch via apply_store_gpu_env).
     launcher::apply_gpu_preferences(None);
+    Ok(app_settings_view())
+}
+
+#[tauri::command]
+pub fn set_play_without_asset_download(enabled: bool) -> Result<AppSettingsView, String> {
+    let mut settings = util::load_settings();
+    settings.play_without_asset_download = enabled;
+    util::save_settings(&settings)?;
     Ok(app_settings_view())
 }
 

@@ -36,6 +36,19 @@ class MainActivity : Activity() {
       webViewClient = WebViewClient()
       addJavascriptInterface(Bridge(backend), "WGSAndroid")
     }
+    // Backend progress (extension downloads, APK updates) is pushed into
+    // the page as window.__wgsProgress, which ui/bridge.js routes to the
+    // same handlers Tauri's store-progress events use.
+    backend.progressSink = { event ->
+      runOnUiThread {
+        webView.evaluateJavascript("window.__wgsProgress && window.__wgsProgress(${event})", null)
+      }
+    }
+    backend.catalogEnrichedSink = {
+      runOnUiThread {
+        webView.evaluateJavascript("window.__wgsEvent && window.__wgsEvent('catalog-enriched', null)", null)
+      }
+    }
 
     setContentView(
         webView, ViewGroup.LayoutParams(
