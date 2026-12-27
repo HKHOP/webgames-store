@@ -273,6 +273,11 @@ One-time Codemagic setup (web service, nothing installed locally): sign in at
 `github_release` with a secret `GITHUB_TOKEN` (GitHub token with `repo` scope,
 for example the output of `gh auth token`) so the job can upload the IPA.
 
+To let `npm run release:local` trigger the Codemagic build directly, copy
+`.env.example` to `.env` (gitignored, project root) and set `CODEMAGIC_API_TOKEN`
+to the token from Codemagic → **Teams → Integrations → Codemagic API**. The
+script sources `.env` and posts to the Codemagic Builds API for the current tag.
+
 ### Project layout
 
 - `ui/` — the shared frontend: `index.html`, `styles.css`, `main.js`, and `bridge.js` (per-shell backend bridge)
