@@ -19,8 +19,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: WebGames Store
-        CFBundleShortVersionString: "0.1.25"
-        CFBundleVersion: "125"
+        CFBundleShortVersionString: "0.1.26"
+        CFBundleVersion: "126"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -36,8 +36,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hkhop.webgamesstore
-        MARKETING_VERSION: "0.1.25"
-        CURRENT_PROJECT_VERSION: "125"
+        MARKETING_VERSION: "0.1.26"
+        CURRENT_PROJECT_VERSION: "126"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

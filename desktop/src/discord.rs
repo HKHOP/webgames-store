@@ -12,6 +12,8 @@ type IpcStream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
 type IpcStream = std::fs::File;
 
+const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
+
 pub struct DiscordPresence {
     stream: IpcStream,
     pid: u32,
@@ -71,42 +73,88 @@ pub fn activity_payload(entry: &GameEntry, started_at_unix: u64, title: Option<&
     activity
 }
 
+/// Discord's Windows IPC endpoint is a message-mode named pipe, so the 8-byte
+/// frame header and the JSON payload have to reach the OS in a single write:
+/// two writes are delivered as two separate messages and Discord drops the
+/// frame. Build one buffer and write it once (which is equally correct on the
+/// Unix stream socket, where the split writes used to work).
 fn write_frame<W: Write>(writer: &mut W, opcode: u32, payload: &Value) -> Result<(), String> {
     let data = serde_json::to_vec(payload)
         .map_err(|e| format!("Could not encode Discord RPC message: {e}"))?;
     let length = u32::try_from(data.len())
         .map_err(|_| "Discord RPC message is too large".to_string())?;
-    let mut header = [0u8; 8];
-    header[..4].copy_from_slice(&opcode.to_le_bytes());
-    header[4..].copy_from_slice(&length.to_le_bytes());
+    let mut frame = Vec::with_capacity(8 + data.len());
+    frame.extend_from_slice(&opcode.to_le_bytes());
+    frame.extend_from_slice(&length.to_le_bytes());
+    frame.extend_from_slice(&data);
     writer
-        .write_all(&header)
-        .map_err(|e| format!("Could not write to Discord: {e}"))?;
-    writer
-        .write_all(&data)
+        .write_all(&frame)
         .map_err(|e| format!("Could not write to Discord: {e}"))?;
     writer
         .flush()
         .map_err(|e| format!("Could not flush Discord connection: {e}"))
 }
 
-fn read_frame<R: Read>(reader: &mut R) -> Result<(u32, Value), String> {
-    let mut header = [0u8; 8];
-    reader
-        .read_exact(&mut header)
-        .map_err(|e| format!("Could not read from Discord: {e}"))?;
-    let opcode = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
-    let length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-    if length > 4 * 1024 * 1024 {
-        return Err("Discord RPC message is too large".to_string());
+/// Incremental frame reader. A message-mode Windows pipe hands over the whole
+/// frame at once, so reading the 8-byte header with `read_exact` swallows the
+/// payload that arrived in the same message and the connection then blocks
+/// forever waiting for bytes that were already discarded. Unix sockets deliver
+/// arbitrary byte runs instead. Buffering whatever arrives and parsing only
+/// once a complete frame is present handles both.
+struct FrameReader {
+    buffer: Vec<u8>,
+}
+
+impl FrameReader {
+    fn new() -> Self {
+        Self {
+            buffer: Vec::new(),
+        }
     }
-    let mut data = vec![0u8; length];
-    reader
-        .read_exact(&mut data)
-        .map_err(|e| format!("Could not read from Discord: {e}"))?;
-    let value = serde_json::from_slice(&data)
-        .map_err(|e| format!("Invalid Discord RPC message: {e}"))?;
-    Ok((opcode, value))
+
+    fn read_frame<R: Read>(&mut self, reader: &mut R) -> Result<(u32, Value), String> {
+        let mut chunk = [0u8; 8 * 1024];
+        loop {
+            if let Some(frame) = self.take_frame()? {
+                return Ok(frame);
+            }
+            let read = reader
+                .read(&mut chunk)
+                .map_err(|e| format!("Could not read from Discord: {e}"))?;
+            if read == 0 {
+                return Err("Discord closed the connection".to_string());
+            }
+            self.buffer.extend_from_slice(&chunk[..read]);
+        }
+    }
+
+    fn take_frame(&mut self) -> Result<Option<(u32, Value)>, String> {
+        if self.buffer.len() < 8 {
+            return Ok(None);
+        }
+        let opcode = u32::from_le_bytes([
+            self.buffer[0],
+            self.buffer[1],
+            self.buffer[2],
+            self.buffer[3],
+        ]);
+        let length = u32::from_le_bytes([
+            self.buffer[4],
+            self.buffer[5],
+            self.buffer[6],
+            self.buffer[7],
+        ]) as usize;
+        if length > MAX_FRAME_BYTES {
+            return Err("Discord RPC message is too large".to_string());
+        }
+        if self.buffer.len() < 8 + length {
+            return Ok(None);
+        }
+        let value = serde_json::from_slice(&self.buffer[8..8 + length])
+            .map_err(|e| format!("Invalid Discord RPC message: {e}"))?;
+        self.buffer.drain(..8 + length);
+        Ok(Some((opcode, value)))
+    }
 }
 
 #[cfg(unix)]
@@ -171,18 +219,24 @@ fn connect_ipc() -> Result<IpcStream, String> {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
+    // Discord documents `\\?\pipe\discord-ipc-n`; `\\.\pipe\...` is the same
+    // object through the DOS device namespace and is accepted by older builds,
+    // so try both before giving up on a slot.
+    const PREFIXES: &[&str] = &[r"\\?\pipe", r"\\.\pipe"];
     for index in 0..10 {
-        let path = format!(r"\\?\pipe\discord-ipc-{index}");
-        if let Ok(file) = OpenOptions::new().access_mode(0x3).open(&path) {
-            return Ok(file);
+        for prefix in PREFIXES {
+            let path = format!("{prefix}\\discord-ipc-{index}");
+            if let Ok(file) = OpenOptions::new().access_mode(0x3).open(&path) {
+                return Ok(file);
+            }
         }
     }
     Err("Discord IPC pipe was not found".to_string())
 }
 
-fn wait_for_ready(stream: &mut IpcStream) -> Result<(), String> {
+fn wait_for_ready(stream: &mut IpcStream, reader: &mut FrameReader) -> Result<(), String> {
     for _ in 0..10 {
-        let (opcode, value) = read_frame(stream)?;
+        let (opcode, value) = reader.read_frame(stream)?;
         match opcode {
             1 => {
                 if value.get("evt").and_then(Value::as_str) == Some("READY") {
@@ -210,9 +264,10 @@ impl DiscordPresence {
     /// Returns `None` when Discord is not running or rejects the connection.
     pub fn start(entry: &GameEntry) -> Option<Self> {
         let mut stream = connect_ipc().ok()?;
+        let mut reader = FrameReader::new();
         let handshake = json!({ "v": 1, "client_id": APPLICATION_ID });
         write_frame(&mut stream, 0, &handshake).ok()?;
-        wait_for_ready(&mut stream).ok()?;
+        wait_for_ready(&mut stream, &mut reader).ok()?;
         let mut presence = Self {
             stream,
             pid: std::process::id(),
@@ -377,7 +432,7 @@ mod tests {
         let mut buf = Vec::new();
         write_frame(&mut buf, 1, &json!({ "hello": "world" })).unwrap();
         let mut cursor = std::io::Cursor::new(buf);
-        let (opcode, value) = read_frame(&mut cursor).unwrap();
+        let (opcode, value) = FrameReader::new().read_frame(&mut cursor).unwrap();
         assert_eq!(opcode, 1);
         assert_eq!(value["hello"], "world");
 
@@ -385,6 +440,75 @@ mod tests {
         huge[..4].copy_from_slice(&1u32.to_le_bytes());
         huge[4..].copy_from_slice(&(5u32 * 1024 * 1024).to_le_bytes());
         let mut cursor = std::io::Cursor::new(huge);
-        assert!(read_frame(&mut cursor).is_err());
+        assert!(FrameReader::new().read_frame(&mut cursor).is_err());
+    }
+
+    /// A Windows message-mode pipe delivers the header and payload as one read,
+    /// so the reader must never split it across two `read_exact` calls.
+    #[test]
+    fn reads_one_frame_per_message_from_a_single_read() {
+        struct OneReadAtATime {
+            data: Vec<u8>,
+            pos: usize,
+        }
+        impl Read for OneReadAtATime {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.pos >= self.data.len() {
+                    return Ok(0);
+                }
+                let take = buf.len().min(self.data.len() - self.pos);
+                buf[..take].copy_from_slice(&self.data[self.pos..self.pos + take]);
+                self.pos += take;
+                Ok(take)
+            }
+        }
+
+        let mut buf = Vec::new();
+        write_frame(&mut buf, 1, &json!({ "evt": "READY" })).unwrap();
+        write_frame(&mut buf, 1, &json!({ "hello": "again" })).unwrap();
+        let mut source = OneReadAtATime {
+            data: buf,
+            pos: 0,
+        };
+        let mut reader = FrameReader::new();
+        let (opcode, first) = reader.read_frame(&mut source).unwrap();
+        assert_eq!(opcode, 1);
+        assert_eq!(first["evt"], "READY");
+        let (_, second) = reader.read_frame(&mut source).unwrap();
+        assert_eq!(second["hello"], "again");
+    }
+
+    /// The frame header and the JSON payload must leave in a single write, or
+    /// Discord's Windows pipe drops them as two unrelated messages.
+    #[test]
+    fn writes_a_frame_as_a_single_write() {
+        struct CountWrites {
+            writes: usize,
+            bytes: Vec<u8>,
+        }
+        impl Write for CountWrites {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.writes += 1;
+                self.bytes.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut sink = CountWrites {
+            writes: 0,
+            bytes: Vec::new(),
+        };
+        write_frame(&mut sink, 1, &json!({ "hello": "world" })).unwrap();
+        assert_eq!(sink.writes, 1);
+        let length = u32::from_le_bytes([
+            sink.bytes[4],
+            sink.bytes[5],
+            sink.bytes[6],
+            sink.bytes[7],
+        ]) as usize;
+        assert_eq!(sink.bytes.len(), 8 + length);
     }
 }

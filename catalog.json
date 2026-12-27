@@ -873,6 +873,7 @@
       "icon": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=512,height=512,fit=cover,f=png/51546e43d8d4e544f5a4fa0341d958d3/subway-surfers-logo.png",
       "preview": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/51546e43d8d4e544f5a4fa0341d958d3/subway-surfers-logo.png",
       "embed": true,
+      "embed_ignore_x_frame": true,
       "focus_iframe": true,
       "block_ads": true
     },
@@ -917,6 +918,7 @@
       "icon": "https://contragame.dev/assets/icon.webp",
       "preview": "https://contragame.dev/assets/game-poster.webp",
       "embed": true,
+      "embed_ignore_x_frame": true,
       "focus_iframe": true,
       "block_ads": true
     },
