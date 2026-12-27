@@ -11,7 +11,8 @@
 #
 # If CODEMAGIC_API_TOKEN is set (Codemagic → Teams → Integrations → Codemagic
 # API), the iOS workflow is also triggered from here explicitly, so the build
-# runs even when the tag push webhook did not fire.
+# runs even when the tag push webhook did not fire. Set SKIP_CODEMAGIC=1 to
+# publish the local builds without starting an iOS build.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -52,7 +53,7 @@ gh release upload "$TAG" "$APPIMAGE" "$NSIS" "$APK" --clobber
 echo "Uploaded:"
 printf '  %s\n' "$APPIMAGE" "$NSIS" "$APK"
 CODEMAGIC_APP_ID=6b3118e1e7144673da124f98
-if [ -n "${CODEMAGIC_API_TOKEN:-}" ]; then
+if [ -n "${CODEMAGIC_API_TOKEN:-}" ] && [ "${SKIP_CODEMAGIC:-0}" != "1" ]; then
   echo "== triggering Codemagic iOS build =="
   curl -sS -X POST "https://codemagic.io/api/v3/apps/$CODEMAGIC_APP_ID/builds" \
     -H "Content-Type: application/json" \
