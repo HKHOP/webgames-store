@@ -14,8 +14,8 @@ Games are listed in [`catalog.json`](catalog.json) in this repository. The catal
 - **App id:** `com.hkhop.webgamesstore`
 - **Desktop runtime data:** `~/.local/share/webgames-store` on Linux, `%LOCALAPPDATA%\WebGamesStore` on Windows
 - **Mobile data:** the app's own private folder (`games/<Game>/game.json`)
-- **Builds:** desktop and Android are compiled locally on the maintainer's laptop; GitHub only
-  compiles the iOS app (it needs macOS + Xcode) and attaches its IPA to the release
+- **Builds:** desktop and Android are compiled locally on the maintainer's laptop; Codemagic
+  (`codemagic.yaml`) compiles the iOS app (it needs macOS + Xcode) and attaches its IPA to the release
 
 ## Features
 
@@ -244,14 +244,14 @@ Outputs: `desktop/target/x86_64-pc-windows-gnu/release/bundle/nsis/`.
 ### Releasing
 
 Desktop and Android artifacts are compiled **locally on the laptop before anything is pushed**.
-GitHub only compiles the iOS app and then adds its IPA to the same release, so the release goes
-public right away and nobody waits for iOS.
+Codemagic (`codemagic.yaml`) compiles the iOS app and then adds its IPA to the same release, so the
+release goes public right away and nobody waits for iOS.
 
 1. **Bump first** — `npm run version:bump` updates `package.json`, `desktop/tauri.conf.json`,
    `desktop/Cargo.toml` + `Cargo.lock`, `android/app/build.gradle.kts` (`versionName`/`versionCode`)
    and `ios/project.yml` (marketing version / build number) together.
 2. Commit, push `main`, then tag and push the tag: `git tag v<version> && git push origin v<version>`.
-   The tag starts the GitHub **iOS build** workflow (`.github/workflows/build.yml`): XcodeGen →
+   The tag starts the Codemagic **iOS unsigned IPA** workflow (`codemagic.yaml`): XcodeGen →
    `xcodebuild archive` with `CODE_SIGNING_ALLOWED=NO` → unsigned `WebGames.Store.ipa`.
 3. `npm run release:local` (`scripts/release-local.sh`) — builds the local shells and publishes them
    to the GitHub release for that tag immediately:
@@ -262,10 +262,16 @@ public right away and nobody waits for iOS.
    - `npm run android:build` → `android/app/build/outputs/apk/release/app-release.apk`
    - creates the release if needed (`gh release create`) and uploads all three with `--clobber`
 
-The iOS job uploads `WebGames.Store.ipa` to the same release when its build finishes (if the
+The Codemagic job uploads `WebGames.Store.ipa` to the same release when its build finishes (if the
 release does not exist yet it creates it, then the local upload adds the other files) — the release
 is public in the meantime. The desktop in-app updater sees the new version from the release's
 `WebGames Store*` assets.
+
+One-time Codemagic setup (web service, nothing installed locally): sign in at
+<https://codemagic.io> with GitHub, add the `HKHOP/webgames-store` repository, pick
+`codemagic.yaml` as the configuration, and add an environment variable group
+`github_release` with a secret `GITHUB_TOKEN` (GitHub token with `repo` scope,
+for example the output of `gh auth token`) so the job can upload the IPA.
 
 ### Project layout
 
@@ -280,7 +286,7 @@ is public in the meantime. The desktop in-app updater sees the new version from 
 - `extensions/` — desktop extension archives (`versions.json` update manifest, `per-game/` archives)
 - `catalog.json` — the public game catalog served from `main`
 - `assets/icon.svg` — app icon source
-- `.github/workflows/build.yml` — iOS unsigned IPA build (macOS runner) + attaching it to the release
+- `codemagic.yaml` — Codemagic workflow: iOS unsigned IPA build (macOS) + attaching it to the GitHub release
 - `scripts/release-local.sh` — local desktop/Android build + release upload (`npm run release:local`)
 
 ## License

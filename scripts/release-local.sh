@@ -38,4 +38,4 @@ gh release view "$TAG" >/dev/null 2>&1 \
 gh release upload "$TAG" "$APPIMAGE" "$NSIS" "$APK" --clobber
 echo "Uploaded:"
 printf '  %s\n' "$APPIMAGE" "$NSIS" "$APK"
-echo "The iOS IPA is added to $TAG by the GitHub 'iOS build' workflow when it finishes."
+echo "The iOS IPA is added to $TAG by the Codemagic 'iOS unsigned IPA' workflow when it finishes."

@@ -1,0 +1,66 @@
+# Codemagic builds the iOS/iPadOS app (needs macOS + Xcode) and attaches the
+# unsigned IPA to the GitHub release for the pushed tag.
+#
+# One-time setup on https://codemagic.io (web service, nothing to install):
+#   1. Sign in with GitHub and add the HKHOP/webgames-store repository.
+#   2. Choose "codemagic.yaml" as the project configuration.
+#   3. In Environment variables, create a group named `github_release` with a
+#      secret variable `GITHUB_TOKEN` (GitHub token with `repo` scope, e.g. the
+#      output of `gh auth token`). It is used to upload the IPA to the release.
+#
+# Desktop (AppImage/NSIS) and Android APK are built locally with
+# `npm run release:local` (see scripts/release-local.sh).
+workflows:
+  ios-unsigned-ipa:
+    name: iOS unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      groups:
+        - github_release
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "v*"
+          include: true
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/Homebrew
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          set -e
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          set -e
+          cd ios
+          xcodegen generate
+      - name: Build unsigned app and package IPA
+        script: |
+          set -e
+          cd ios
+          xcodebuild -project WebGamesStore.xcodeproj -scheme WebGamesStore \
+            -configuration Release -sdk iphoneos -derivedDataPath build/DerivedData \
+            -archivePath build/WebGamesStore.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          mkdir -p build/Payload
+          cp -R build/WebGamesStore.xcarchive/Products/Applications/WebGamesStore.app build/Payload/
+          cd build && zip -qry WebGames.Store.ipa Payload
+    artifacts:
+      - ios/build/WebGames.Store.ipa
+    publishing:
+      scripts:
+        - name: Upload IPA to the GitHub release
+          script: |
+            set -e
+            if [ -z "$CM_TAG" ]; then
+              echo "Not a tag build; skipping GitHub release upload."
+              exit 0
+            fi
+            command -v gh >/dev/null 2>&1 || brew install gh
+            gh release view "$CM_TAG" >/dev/null 2>&1 \
+              || gh release create "$CM_TAG" --title "WebGames Store $CM_TAG" --generate-notes
+            gh release upload "$CM_TAG" ios/build/WebGames.Store.ipa --clobber
