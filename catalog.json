@@ -983,6 +983,70 @@
       "block_ads": true,
       "icon": "https://dl.flathub.org/media/com/github/k4zmu2a.spacecadetpinball/7d9a2c5eaae92f1f0705e30bf836e1d0/icons/128x128/com.github.k4zmu2a.spacecadetpinball.png",
       "preview": "https://dl.flathub.org/media/com/github/k4zmu2a.spacecadetpinball/7d9a2c5eaae92f1f0705e30bf836e1d0/icons/128x128/com.github.k4zmu2a.spacecadetpinball.png"
+    },
+    {
+      "id": "gta-san-andreas",
+      "name": "Grand Theft Auto: San Andreas",
+      "authors": [
+        "wasmarcade"
+      ],
+      "description": "GTA San Andreas running in the browser on WASM Arcade.",
+      "url": "https://wasmarcade.com/san-andreas",
+      "icon": "https://images.weserv.nl/?url=wasmarcade.com/og/san-andreas-art.jpg&w=256&h=256&fit=cover&output=png",
+      "preview": "https://images.weserv.nl/?url=wasmarcade.com/og/san-andreas-art.jpg",
+      "focus_iframe": true,
+      "block_ads": true
+    },
+    {
+      "id": "gta-vice-city",
+      "name": "Grand Theft Auto: Vice City",
+      "authors": [
+        "wasmarcade"
+      ],
+      "description": "GTA Vice City running in the browser on WASM Arcade.",
+      "url": "https://wasmarcade.com/vice-city",
+      "icon": "https://images.weserv.nl/?url=wasmarcade.com/og/vice-city.jpg&w=256&h=256&fit=cover&output=png",
+      "preview": "https://images.weserv.nl/?url=wasmarcade.com/og/vice-city.jpg",
+      "focus_iframe": true,
+      "block_ads": true
+    },
+    {
+      "id": "gta-4",
+      "name": "Grand Theft Auto IV",
+      "authors": [
+        "wasmarcade"
+      ],
+      "description": "GTA 4 (Grand Theft Auto IV) running in the browser on WASM Arcade.",
+      "url": "https://wasmarcade.com/gta4",
+      "icon": "https://images.weserv.nl/?url=wasmarcade.com/og/gta4-art.jpg&w=256&h=256&fit=cover&output=png",
+      "preview": "https://images.weserv.nl/?url=wasmarcade.com/og/gta4-art.jpg",
+      "focus_iframe": true,
+      "block_ads": true
+    },
+    {
+      "id": "pes-2011",
+      "name": "PES 2011",
+      "authors": [
+        "wasmarcade"
+      ],
+      "description": "Pro Evolution Soccer 2011 (PSP edition) running in the browser on WASM Arcade.",
+      "url": "https://wasmarcade.com/pes-2011",
+      "icon": "https://images.weserv.nl/?url=wasmarcade.com/og/pes-2011-art.jpg&w=256&h=256&fit=cover&output=png",
+      "preview": "https://images.weserv.nl/?url=wasmarcade.com/og/pes-2011-art.jpg",
+      "focus_iframe": true,
+      "block_ads": true
+    },
+    {
+      "id": "grand-theft-baghdad",
+      "name": "Grand Theft Baghdad",
+      "authors": [
+        "HKHOP"
+      ],
+      "description": "Open-world 3D Baghdad: walk, drive, fly, ragdoll - alone or in a player-hosted room with friends.",
+      "url": "https://hkhop.github.io/grand-theft-baghdad/",
+      "icon": "https://hkhop.github.io/grand-theft-baghdad/icons/icon-512.png",
+      "preview": "https://hkhop.github.io/grand-theft-baghdad/icons/icon-512.png",
+      "block_ads": true
     }
   ]
 }
